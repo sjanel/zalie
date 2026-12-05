@@ -38,6 +38,8 @@ Coton de Tulear, who runs across the screen while your requests are in flight.
 - One pretty-printed JSON file per collection: git friendly, autosaved.
 - Smooth with any response size: bodies are formatted off the UI thread, only visible lines are drawn.
 - JSONPath filter of JSON responses (`$.results[*].id`, `$..price`), the response below or beside the request.
+- CSS selector filter of HTML responses (`a::attr(href)`, `script#__NEXT_DATA__::text`), and pages loaded with their
+  scripts (a waiting room, a page built by JavaScript), through the web client of aeronet.
 - Idle means idle: no frame is drawn while nothing changes.
 - Two themes, Coton (light) and Nuit (dark). Linux, macOS, Windows. Local only: no account, no cloud.
 
@@ -69,7 +71,8 @@ cmake --preset debug && cmake --build --preset debug && ctest --preset debug
 ```
 
 See the [installation guide](https://sjanel.github.io/zalie/getting-started/install/) for macOS, Windows and the
-build options.
+build options. For the smallest executable (about 5 MB instead of 10), add `-D ZALIE_ENABLE_HTML=OFF
+-D ZALIE_ENABLE_JS=OFF`: it leaves out the HTML and JavaScript support.
 
 ## Documentation
 
@@ -84,4 +87,5 @@ mkdocs serve
 
 [MIT](LICENSE). Zalie embeds [Dear ImGui](https://github.com/ocornut/imgui) (MIT), [GLFW](https://www.glfw.org)
 (zlib), [glaze](https://github.com/stephenberry/glaze) (MIT), [stb](https://github.com/nothings/stb) (public domain),
-and the Roboto and Cousine fonts (Apache 2.0).
+and the Roboto and Cousine fonts (Apache 2.0); with the HTML and JavaScript support, [lexbor](https://github.com/lexbor/lexbor)
+(Apache 2.0) and [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT).

@@ -4,10 +4,12 @@
 // I/O: glaze costs a lot of compile time per translation unit.
 
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <glaze/glaze.hpp>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 #include "zalie/exchange.hpp"
 #include "zalie/load-settings.hpp"
@@ -69,6 +71,19 @@ struct meta<zalie::HttpVersion> {
   using enum zalie::HttpVersion;
   static constexpr std::array keys{std::string_view{"auto"}, std::string_view{"http1.1"}, std::string_view{"http2"}};
   static constexpr std::array value{automatic, http1, http2};
+};
+
+// The settings that are off by default stay out of the collection file while off.
+template <>
+struct meta<zalie::RequestSettings> {
+  template <class T>
+  static constexpr bool skip_if(T&& value, std::string_view key, const meta_context& /*context*/) {
+    if constexpr (std::same_as<std::decay_t<T>, bool>) {
+      return key == "runScripts" && !value;
+    } else {
+      return false;
+    }
+  }
 };
 
 template <>

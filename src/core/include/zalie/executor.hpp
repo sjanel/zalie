@@ -29,11 +29,21 @@ struct Progress {
 
 // Sends requests on a pool of worker threads, each with its own aeronet::HttpClient instances (an HttpClient is not
 // thread-safe), so that the UI thread never blocks. Connections are kept alive per worker and reused.
+// The requests that run the scripts of their page (RequestSettings::runScripts, GET only) are loaded one at a time by
+// an aeronet::WebClient on a thread of their own, started by the first one: its cookies (a waiting room token) last
+// from one load to the next.
 // Completed exchanges are collected with poll(); the optional wake callback is invoked from the worker thread after
 // each completion (the app uses it to wake its event loop).
 class Executor {
  public:
   using WakeFn = void (*)(void* pUserData);
+
+  // Whether this build can load requests as web pages, running their scripts (ZALIE_ENABLE_JS).
+#ifdef ZALIE_ENABLE_JS
+  static constexpr bool kPageLoads = true;
+#else
+  static constexpr bool kPageLoads = false;
+#endif
 
   struct Options {
     static constexpr std::size_t kDefaultMaxBodyBytes = 512UL * 1024UL * 1024UL;
@@ -61,13 +71,15 @@ class Executor {
   Executor(Executor&&) = delete;
   Executor& operator=(Executor&&) = delete;
 
-  // Stops the workers. Requests in flight end with their timeouts (they are cancelled as soon as data arrives).
+  // Stops the workers. Requests in flight end with their timeouts (they are cancelled as soon as data arrives), a page
+  // load in progress at its end.
   ~Executor();
 
   // Queues a request. 'requestId' is reported back in the Exchange.
   [[nodiscard]] Ticket submit(ResolvedRequest request, std::uint64_t requestId);
 
-  // Asks for the cancellation of a request: effective at the next received data (or immediately if still queued).
+  // Asks for the cancellation of a request: effective at the next received data (or immediately if still queued), at
+  // the end of a page load.
   static void Cancel(const Ticket& ticket) noexcept;
 
   // Moves the completed exchanges at the end of 'out'. Never blocks. Returns the number of moved exchanges.
@@ -89,7 +101,11 @@ class Executor {
     std::uint64_t requestId{0};
   };
 
+  class PageLoader;
+
   void workerLoop(const std::stop_token& stopToken);
+  // Waits for the next job of the workers: false when stopped.
+  bool nextJob(const std::stop_token& stopToken, Job& job);
   void complete(Exchange exchange);
 
   Options _options;
@@ -102,6 +118,8 @@ class Executor {
   std::atomic<std::uint64_t> _nextTicket{1};
   std::atomic<std::size_t> _pending{0};
   amc::vector<std::jthread> _workers;
+  // Created by the first page load (guarded by _jobsMutex).
+  std::unique_ptr<PageLoader> _pPageLoader;
 };
 
 }  // namespace zalie

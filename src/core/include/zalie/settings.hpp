@@ -51,6 +51,7 @@ struct Settings {
   bool inspectorVisible{true};
   bool sidebarVisible{true};
   bool autosave{true};
+  // Show JSON responses pretty-printed and HTML ones as a preview (else raw), by default.
   bool prettyJson{true};
   bool wrapLongLines{false};
   // The response is shown beside the request editor instead of below it (when the window is wide enough).

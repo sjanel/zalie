@@ -125,7 +125,7 @@ bool AppendDynamicVariable(std::string_view name, RawChars32& out) {
 void VariableScope::addLayer(const KeyValues& variables) {
   for (const KeyValue& variable : variables) {
     if (variable.enabled && !variable.key.empty()) {
-      _entries.push_back({variable.key, variable.value});
+      _entries.emplace_back(variable.key, variable.value);
     }
   }
 }

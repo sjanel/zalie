@@ -341,6 +341,7 @@ void App::showExchange(RequestTab& tab, Exchange exchange) {
   tab.bodyView.reset();
   tab.sentText.clear();
   tab.filterDirty = true;
+  tab.htmlDocument.clear();
   tab.exchange = std::make_unique<Exchange>(std::move(exchange));
   ++_revision;
 }

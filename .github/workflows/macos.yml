@@ -51,6 +51,8 @@ jobs:
             -D CMAKE_OSX_SYSROOT=${SDKROOT} \
             -D OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
             -D ZALIE_BUILD_TESTS=ON \
+            -D ZALIE_ENABLE_HTML=ON \
+            -D ZALIE_ENABLE_JS=ON \
             -D ZALIE_WARNINGS_AS_ERRORS=ON
 
       - name: Build

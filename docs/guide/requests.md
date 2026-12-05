@@ -60,6 +60,32 @@ Basic and Bearer settings.
 | Verify TLS certificate | on | Turn off for self-signed certificates (local servers) |
 | Decompress responses | on | Off shows the bytes as received |
 | HTTP version | Automatic | HTTP/2 negotiated with ALPN over https, HTTP/1.1 otherwise. HTTP/2 forces h2 (h2c prior knowledge over http) |
+| Run the page scripts | off | `GET` only: loads the URL as a web page and runs its scripts (see below) |
+
+### Run the page scripts
+
+Some pages show their content only to a browser: a waiting room that checks the visitor with a script and then
+navigates back to the site, a page whose table is built by JavaScript. A plain request gets the waiting room, or an
+empty `<div id="root">`. With **Run the page scripts**, Fetch loads the URL as a browser would, without rendering it
+(the [web client](https://github.com/sjanel/aeronet/blob/v1.8.0/docs/modules/web.md) of aeronet, on QuickJS-ng):
+
+- it runs the scripts of the page, external ones included, follows the navigations they start, and stops at the
+  `load` event of the page (or at the timeout, showing the page as it was then);
+- the response is the resulting HTML, shown as a [preview](responses.md#preview-of-an-html-body) or as it is, which
+  the [CSS selector](responses.md#filtering-an-html-body) can filter, with the status of the document and the URL
+  where the page ended;
+- the cookies stay from one load to the next while Zalie runs: once a waiting room let you in, the next loads go
+  straight to the page;
+- only the URL is sent: not the headers, the body nor the authentication of the request. There are no response
+  headers either, and the first script errors appear as warnings;
+- a page of the Internet cannot make Zalie reach this machine nor its local network.
+
+It is not a browser: nothing is rendered, the layout is empty, and some Web APIs are missing. The scripts run inside
+Zalie, with bounded memory and time: load the pages you trust. The pages are loaded one at a time, on a thread of
+their own.
+
+The released packages have it. A build from source without `ZALIE_ENABLE_JS`, for the
+[smallest executable](../getting-started/install.md#the-smallest-executable), leaves it out.
 
 ## Docs
 

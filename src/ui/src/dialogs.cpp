@@ -328,7 +328,7 @@ void App::drawSettingsDialog() {
     settings.uiScale = zoom;
     _themeDirty = true;
   }
-  ImGui::Checkbox("Pretty-print JSON responses by default", &settings.prettyJson);
+  ImGui::Checkbox("Pretty-print JSON and preview HTML responses by default", &settings.prettyJson);
   ImGui::Checkbox("Show the response beside the request (wide windows)", &settings.responseBeside);
   ImGui::Spacing();
   SectionTitle("BEHAVIOUR");

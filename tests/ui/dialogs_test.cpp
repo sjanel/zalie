@@ -272,7 +272,7 @@ TEST_F(DialogsTest, TheSettings) {
   ASSERT_TRUE(click("Save collections automatically"));
   EXPECT_EQ(settings.autosave, !autosave);
   const bool pretty = settings.prettyJson;
-  ASSERT_TRUE(click("Pretty-print JSON responses by default"));
+  ASSERT_TRUE(click("Pretty-print JSON and preview HTML responses by default"));
   EXPECT_EQ(settings.prettyJson, !pretty);
 
   // Out of range values are brought back in range.

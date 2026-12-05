@@ -18,7 +18,8 @@ A native C++23 application of a few megabytes, built on the [aeronet](https://gi
 Tools like Bruno or Postman are great, but they are web applications in a box: hundreds of megabytes on disk and in
 memory, slow to start, sluggish to scroll a big response. Zalie keeps the good ideas and drops the weight:
 
-- **Native and small**: one executable of about 5 MB (Linux, release, stripped), no browser engine, no runtime.
+- **Native and small**: one executable of about 10 MB (Linux, release), no browser engine, no runtime; about 5 MB
+  [built from source](getting-started/install.md#the-smallest-executable) without the HTML and JavaScript support.
   It starts in a fraction of a second.
 - **Smooth with any response**: bodies are pretty-printed and indexed off the UI thread, then only the visible lines
   are laid out and drawn: the cost of a frame does not depend on the size of the body.
@@ -33,7 +34,7 @@ memory, slow to start, sluggish to scroll a big response. Zalie keeps the good i
 | ---- | ---------- |
 | Requests | All methods, query parameters kept in sync with the URL, headers, JSON / text / XML / form bodies, Basic / Bearer / API key authentication, per-request timeout, redirects, TLS verification, HTTP/1.1 or HTTP/2 |
 | Variables | `{{variables}}` everywhere, collection variables, environments, dynamic values (`{{$timestamp}}`, `{{$randomUUID}}`...), process environment (`{{$env.TOKEN}}`) |
-| Responses | Syntax highlighted JSON / XML / HTML, pretty or raw, JSONPath filter, find, line selection and copy, image preview, hex dump for binaries, headers, the request as sent; below or beside the request |
+| Responses | Syntax highlighted JSON / XML / HTML, pretty or raw, text preview of HTML pages, JSONPath filter, find, line selection and copy, image preview, hex dump for binaries, headers, the request as sent; below or beside the request |
 | Inspector | A configurable right panel: code snippet (cURL, HTTPie, Wget, PowerShell, Python, JavaScript, Go, C++ aeronet, raw HTTP), timeline, variables, response headers, notes |
 | Collections | Folders, drag and drop, duplicate, rename, collection headers and authentication, history of sent requests |
 | Import | Bruno collection folders, Postman v2.0 / v2.1 exports, curl commands (paste one in the URL bar) |

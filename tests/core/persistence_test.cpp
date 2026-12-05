@@ -72,6 +72,18 @@ TEST(Persistence, LoadSettingsAreLeftOutWhenUnused) {
   EXPECT_FALSE(json.contains("\"load\""));
 }
 
+TEST(Persistence, RunScriptsIsLeftOutWhileOff) {
+  Collection collection = MakeRichCollection();
+  EXPECT_FALSE(SerializeCollection(collection).contains("runScripts"));
+  collection.root.folders[0].requests[0].settings.runScripts = true;
+  const std::string json = SerializeCollection(collection);
+  EXPECT_TRUE(json.contains("\"runScripts\": true")) << json;
+  auto parsed = ParseCollection(json);
+  ASSERT_TRUE(parsed.has_value()) << View(parsed.error());
+  EXPECT_EQ(*parsed, collection);
+  EXPECT_EQ(SerializeCollection(*parsed), json);
+}
+
 TEST(Persistence, LoadSettingsRoundTrip) {
   Collection collection = MakeRichCollection();
   LoadSettings settings;

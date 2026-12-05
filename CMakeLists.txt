@@ -41,6 +41,19 @@ option(ZALIE_BUILD_TESTS "Build the unit and integration tests" ${PROJECT_IS_TOP
 option(ZALIE_ENABLE_TLS "Enable https (OpenSSL)" ON)
 option(ZALIE_ENABLE_HTTP2 "Enable HTTP/2 (ALPN h2 and h2c)" ON)
 option(ZALIE_ENABLE_COMPRESSION "Enable transparent response decompression (gzip, deflate, zstd, brotli)" ON)
+# The HTML and JavaScript support (about 2 MB each in the executable) is part of the shipped builds: on by default in
+# Release (and with a multi-config generator), off in the other build types unless asked. Turn both off for the
+# smallest executable.
+get_property(ZALIE_IS_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(ZALIE_IS_MULTI_CONFIG OR CMAKE_BUILD_TYPE STREQUAL "Release")
+  set(ZALIE_WEB_DEFAULT ON)
+else()
+  set(ZALIE_WEB_DEFAULT OFF)
+endif()
+option(ZALIE_ENABLE_HTML "Enable CSS selectors on HTML responses (aeronet HtmlDocument, lexbor)" ${ZALIE_WEB_DEFAULT})
+include(CMakeDependentOption)
+cmake_dependent_option(ZALIE_ENABLE_JS "Enable running the scripts of web pages (aeronet WebClient, QuickJS-ng)"
+                       ${ZALIE_WEB_DEFAULT} "ZALIE_ENABLE_HTML" OFF)
 option(ZALIE_ENABLE_WARNINGS "Enable a strict set of compiler warnings" ${PROJECT_IS_TOP_LEVEL})
 option(ZALIE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(ZALIE_ENABLE_ASAN "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -66,4 +79,4 @@ endif()
 
 message(STATUS "[zalie] version ${ZALIE_VERSION_STRING} - app: ${ZALIE_BUILD_APP}, tests: ${ZALIE_BUILD_TESTS}, "
                "tls: ${ZALIE_ENABLE_TLS}, http2: ${ZALIE_ENABLE_HTTP2}, compression: ${ZALIE_ENABLE_COMPRESSION}, "
-               "lto: ${ZALIE_LTO_STATUS}")
+               "html: ${ZALIE_ENABLE_HTML}, js: ${ZALIE_ENABLE_JS}, lto: ${ZALIE_LTO_STATUS}")

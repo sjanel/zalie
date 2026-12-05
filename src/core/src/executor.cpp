@@ -3,8 +3,10 @@
 #include <aeronet/aeronet-client.hpp>
 #include <aeronet/http-constants.hpp>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -13,10 +15,25 @@
 #include <stop_token>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
+
+#ifdef ZALIE_ENABLE_JS
+#include <aeronet/html-element.hpp>
+#include <aeronet/web-client-config.hpp>
+#include <aeronet/web-client.hpp>
+#include <aeronet/web-page.hpp>
+#include <condition_variable>
+#include <deque>
+#include <span>
+#include <string>
+
+#include "large-stack-thread.hpp"
+#endif
 
 #include "http-client-setup.hpp"
 #include "zalie/exchange.hpp"
+#include "zalie/method.hpp"
 #include "zalie/raw-chars.hpp"
 #include "zalie/request.hpp"
 #include "zalie/resolved-request.hpp"
@@ -28,12 +45,31 @@ namespace {
 
 using std::chrono::steady_clock;
 
-// The HttpClients of one worker thread, by settings. A handful at most: a linear scan is the fastest lookup.
+std::unique_ptr<aeronet::HttpClient> NewClient(aeronet::HttpClientConfig config,
+                                               std::type_identity<aeronet::HttpClient> /*type*/) {
+  return std::make_unique<aeronet::HttpClient>(std::move(config));
+}
+
+#ifdef ZALIE_ENABLE_JS
+std::unique_ptr<aeronet::WebClient> NewClient(aeronet::HttpClientConfig config,
+                                              std::type_identity<aeronet::WebClient> /*type*/) {
+  // The bytecode of the scripts of the pages, compiled once: bounded lower than the default of aeronet (64 MiB).
+  static constexpr std::size_t kScriptCacheBytes = 16UL << 20U;
+  aeronet::WebClientConfig webConfig;
+  webConfig.http = std::move(config);
+  webConfig.maxScriptCacheBytes = kScriptCacheBytes;
+  return std::make_unique<aeronet::WebClient>(std::move(webConfig));
+}
+#endif
+
+// The clients of one thread (HttpClient, or WebClient for the page loads), by settings. A handful at most: a linear
+// scan is the fastest lookup.
+template <class Client>
 class ClientCache {
  public:
   explicit ClientCache(std::size_t maxBodyBytes) noexcept : _maxBodyBytes(maxBodyBytes) {}
 
-  aeronet::HttpClient& get(const RequestSettings& settings) {
+  Client& get(const RequestSettings& settings) {
     const ClientKey key = KeyOf(settings);
     for (Entry& entry : _entries) {
       if (entry.key == key) {
@@ -44,14 +80,14 @@ class ClientCache {
     if (_entries.size() == kMaxClients) {
       _entries.erase(_entries.begin());  // least recently created
     }
-    _entries.push_back({key, std::make_unique<aeronet::HttpClient>(MakeConfig(key, _maxBodyBytes))});
+    _entries.emplace_back(key, NewClient(MakeConfig(key, _maxBodyBytes), std::type_identity<Client>{}));
     return *_entries.back().client;
   }
 
  private:
   struct Entry {
     ClientKey key;
-    std::unique_ptr<aeronet::HttpClient> client;
+    std::unique_ptr<Client> client;
   };
 
   amc::vector<Entry> _entries;
@@ -156,18 +192,48 @@ std::string_view ErrorMessage(aeronet::HttpClientErrc errc, const ResolvedReques
   }
 }
 
-void Execute(ClientCache& clients, Exchange& exchange, Progress& progress, std::size_t maxBodyBytes) {
-  const ResolvedRequest& request = exchange.request;
-  Response& response = exchange.response;
+// Starts an exchange: false if it was cancelled before.
+bool Start(Response& response, const Progress& progress) {
   response.timings.startedAt = std::chrono::system_clock::now();
-  const steady_clock::time_point start = steady_clock::now();
   if (progress.cancelRequested.load(std::memory_order_relaxed)) {
     response.state = ExchangeState::cancelled;
     response.error = "Cancelled before being sent.";
+    return false;
+  }
+  return true;
+}
+
+// Runs 'fn': an exception it throws fails the exchange, with its message.
+template <class Fn>
+void RunGuarded(Response& response, steady_clock::time_point start, Fn&& fn) {
+  try {
+    std::forward<Fn>(fn)();
+  } catch (const std::exception& ex) {
+    response.timings.total = steady_clock::now() - start;
+    response.state = ExchangeState::failed;
+    response.error = response.strings.store(ex.what());
+  }
+}
+
+// Why the scripts of a request were not run.
+constexpr std::string_view kScriptsNotRun =
+    Executor::kPageLoads
+        ? "The scripts of a page run for GET requests only: sent as a plain request."
+        : "This build of Zalie cannot run the scripts of a page (ZALIE_ENABLE_JS): sent as a plain request.";
+
+void Execute(ClientCache<aeronet::HttpClient>& clients, Exchange& exchange, Progress& progress,
+             std::size_t maxBodyBytes) {
+  const ResolvedRequest& request = exchange.request;
+  Response& response = exchange.response;
+  const steady_clock::time_point start = steady_clock::now();
+  if (!Start(response, progress)) {
     return;
   }
+  if (request.settings.runScripts) {
+    response.warnings.push_back(kScriptsNotRun);
+  }
   CollectingSink sink(response, progress, start, maxBodyBytes);
-  try {
+  RunGuarded(response, start, [&] {
     aeronet::HttpClient& client = clients.get(request.settings);
     aeronet::HttpRequest req = client.makeRequest(ToAeronet(request.method), request.url);
     AddHeaders(request, req, [&response](std::string_view reason, std::string_view name) {
@@ -195,15 +261,176 @@ void Execute(ClientCache& clients, Exchange& exchange, Progress& progress, std::
       response.state = ExchangeState::failed;
       response.error = ErrorMessage(result.error(), request, response);
     }
-  } catch (const std::exception& ex) {
-    response.timings.total = steady_clock::now() - start;
-    response.state = ExchangeState::failed;
-    response.error = response.strings.store(ex.what());
-  }
+  });
   response.body.analyze(response.headerValue("content-type"));
 }
 
+#ifdef ZALIE_ENABLE_JS
+
+// Whether a request is loaded as a web page, by the page loader of the executor.
+bool IsPageLoad(const ResolvedRequest& request) noexcept {
+  return request.settings.runScripts && request.method == Method::get;
+}
+
+std::string_view PageErrorMessage(aeronet::WebErrc errc) noexcept {
+  // By aeronet::WebErrc, then for an error that a later version of aeronet would add.
+  static constexpr std::array<std::string_view, 5> kMessages{
+      "Invalid URL for a page: only absolute http:// and https:// URLs are supported (no user:password@ part).",
+      "Could not load the page: the request of the document failed (unknown host, connection refused, TLS or "
+      "timeout).",
+      "The scripts of the page started too many navigations.",
+      "Blocked: a page of the Internet cannot lead to this machine nor to its local network.",
+      "The page could not be loaded."};
+  static_assert(static_cast<std::size_t>(aeronet::WebErrc::invalidUrl) == 0 &&
+                static_cast<std::size_t>(aeronet::WebErrc::requestFailed) == 1 &&
+                static_cast<std::size_t>(aeronet::WebErrc::tooManyNavigations) == 2 &&
+                static_cast<std::size_t>(aeronet::WebErrc::addressBlocked) == 3);
+  return kMessages[std::min(static_cast<std::size_t>(errc), kMessages.size() - 1)];
+}
+
+// Copies the DOM of a loaded page into the response, with what its scripts reported.
+void ReadPage(aeronet::WebPage& page, Response& response, std::size_t maxBodyBytes) {
+  response.status = page.status();
+  response.reason = aeronet::http::ReasonPhraseFor(page.status());
+  response.pageUrl = response.strings.store(page.url());
+  response.state = ExchangeState::completed;
+  if (const aeronet::HtmlElement root = page.document().documentElement()) {
+    std::string html;
+    root.appendOuterHtml(html);
+    if (html.size() > maxBodyBytes) {
+      html.resize(maxBodyBytes);
+      response.state = ExchangeState::failed;
+      response.error = "Page too large: it was cut (see the maximum body size in the settings).";
+    }
+    response.body.raw.assign(std::string_view(html));
+  }
+  // The first line of the first errors ("TypeError: x is undefined"), their stacks left out.
+  static constexpr std::size_t kMaxErrors = 3;
+  static constexpr std::size_t kMaxErrorBytes = 300;
+  const std::span<const std::string_view> errors = page.uncaughtErrors();
+  for (std::string_view error : errors.first(std::min(errors.size(), kMaxErrors))) {
+    error = error.substr(0, std::min(error.find('\n'), kMaxErrorBytes));
+    response.warnings.push_back(response.strings.concat({"Script error: ", error}));
+  }
+  if (errors.size() > kMaxErrors) {
+    RawChars32 more;
+    AppendAll(more, "And ", errors.size() - kMaxErrors, " more script errors.");
+    response.warnings.push_back(response.strings.store(more));
+  }
+  if (page.stopReason() == aeronet::StopReason::TimedOut) {
+    response.warnings.push_back("The page was still loading at the timeout: its DOM is shown as it was then.");
+  }
+}
+
+void LoadPage(ClientCache<aeronet::WebClient>& clients, Exchange& exchange, Progress& progress,
+              std::size_t maxBodyBytes) {
+  const ResolvedRequest& request = exchange.request;
+  Response& response = exchange.response;
+  const steady_clock::time_point start = steady_clock::now();
+  if (!Start(response, progress)) {
+    return;
+  }
+  if (!request.headers.empty() || !request.body.empty()) {
+    response.warnings.push_back(
+        "A page load sends the URL only: the headers and the body of the request are not sent.");
+  }
+  RunGuarded(response, start, [&] {
+    aeronet::WebClient& web = clients.get(request.settings);
+    auto page = web.navigate(request.url, {.untilSelector = {},
+                                           .until = aeronet::LoadState::Load,
+                                           .timeout = std::chrono::milliseconds{KeyOf(request.settings).timeoutMs}});
+    response.timings.total = steady_clock::now() - start;
+    response.timings.head = response.timings.total;
+    if (progress.cancelRequested.load(std::memory_order_relaxed)) {
+      response.state = ExchangeState::cancelled;
+      response.error = "Cancelled.";
+    } else if (!page) {
+      response.state = ExchangeState::failed;
+      response.error = PageErrorMessage(page.error());
+    } else {
+      ReadPage(*page, response, maxBodyBytes);
+      progress.bytesReceived.store(response.body.raw.size(), std::memory_order_relaxed);
+    }
+  });
+  response.body.analyze(response.contentType(), response.pageLoad());
+}
+
+#endif
+
 }  // namespace
+
+#ifdef ZALIE_ENABLE_JS
+
+// Loads the pages one at a time, on a thread whose stack leaves room to the scripts
+// (WebClientConfig::maxScriptStackSize is 1 MiB). Its WebClients live as long as it: their cookies too.
+class Executor::PageLoader {
+ public:
+  explicit PageLoader(Executor& executor) : _executor(executor), _thread(kStackBytes, &PageLoader::Run, this) {}
+
+  PageLoader(const PageLoader&) = delete;
+  PageLoader& operator=(const PageLoader&) = delete;
+  PageLoader(PageLoader&&) = delete;
+  PageLoader& operator=(PageLoader&&) = delete;
+
+  // Stops after the page in progress, if any: the queued ones are dropped.
+  ~PageLoader() {
+    {
+      std::scoped_lock lock(_mutex);
+      _stop = true;
+    }
+    _condition.notify_one();
+    _thread.join();
+  }
+
+  void push(Job job) {
+    {
+      std::scoped_lock lock(_mutex);
+      _jobs.push_back(std::move(job));
+    }
+    _condition.notify_one();
+  }
+
+ private:
+  static constexpr std::size_t kStackBytes = 8UL << 20U;
+
+  static void Run(void* pLoader) { static_cast<PageLoader*>(pLoader)->loop(); }
+
+  void loop() {
+    const std::size_t maxBodyBytes = _executor._options.maxBodyBytes;
+    ClientCache<aeronet::WebClient> clients(maxBodyBytes);  // created, used and destroyed by this thread only
+    for (Job job; next(job);) {
+      Exchange exchange{
+          .request = std::move(job.request), .response = {}, .ticket = job.ticket, .requestId = job.requestId};
+      LoadPage(clients, exchange, *job.progress, maxBodyBytes);
+      _executor.complete(std::move(exchange));
+    }
+  }
+
+  // Waits for the next page to load: false when stopped.
+  bool next(Job& job) {
+    std::unique_lock lock(_mutex);
+    _condition.wait(lock, [this] { return _stop || !_jobs.empty(); });
+    if (_stop) {
+      return false;
+    }
+    job = std::move(_jobs.front());
+    _jobs.pop_front();
+    return true;
+  }
+
+  Executor& _executor;
+  std::mutex _mutex;
+  std::condition_variable _condition;
+  std::deque<Job> _jobs;
+  bool _stop{false};
+  LargeStackThread _thread;  // last: it starts once the members above exist
+};
+
+#else
+
+class Executor::PageLoader {};
+
+#endif
 
 Executor::Executor(Options options) : _options(options) {
   const std::uint32_t nbWorkers = std::max(options.nbWorkers, 1U);
@@ -225,16 +452,27 @@ Executor::~Executor() {
   }
   _jobsCondition.notify_all();
   _workers.clear();  // joins
+  _pPageLoader.reset();
 }
 
 Executor::Ticket Executor::submit(ResolvedRequest request, std::uint64_t requestId) {
   Ticket ticket{.progress = std::make_shared<Progress>(), .id = _nextTicket.fetch_add(1, std::memory_order_relaxed)};
   ticket.progress->startedAt = steady_clock::now();
   _pending.fetch_add(1, std::memory_order_relaxed);
+  Job job{.request = std::move(request), .progress = ticket.progress, .ticket = ticket.id, .requestId = requestId};
+#ifdef ZALIE_ENABLE_JS
+  if (IsPageLoad(job.request)) {
+    std::scoped_lock lock(_jobsMutex);
+    if (!_pPageLoader) {
+      _pPageLoader = std::make_unique<PageLoader>(*this);
+    }
+    _pPageLoader->push(std::move(job));
+    return ticket;
+  }
+#endif
   {
     std::scoped_lock lock(_jobsMutex);
-    _jobs.push_back(
-        {.request = std::move(request), .progress = ticket.progress, .ticket = ticket.id, .requestId = requestId});
+    _jobs.push_back(std::move(job));
   }
   _jobsCondition.notify_one();
   return ticket;
@@ -274,22 +512,24 @@ void Executor::complete(Exchange exchange) {
 }
 
 void Executor::workerLoop(const std::stop_token& stopToken) {
-  ClientCache clients(_options.maxBodyBytes);  // thread-local by construction: an HttpClient is used by one thread only
-  while (true) {
-    Job job;
-    {
-      std::unique_lock lock(_jobsMutex);
-      if (!_jobsCondition.wait(lock, stopToken, [this] { return !_jobs.empty(); })) {
-        return;  // stop requested
-      }
-      job = std::move(_jobs.front());
-      _jobs.pop_front();
-    }
+  // Thread-local by construction: an HttpClient is used by one thread only.
+  ClientCache<aeronet::HttpClient> clients(_options.maxBodyBytes);
+  for (Job job; nextJob(stopToken, job);) {
     Exchange exchange{
         .request = std::move(job.request), .response = {}, .ticket = job.ticket, .requestId = job.requestId};
     Execute(clients, exchange, *job.progress, _options.maxBodyBytes);
     complete(std::move(exchange));
   }
+}
+
+bool Executor::nextJob(const std::stop_token& stopToken, Job& job) {
+  std::unique_lock lock(_jobsMutex);
+  if (!_jobsCondition.wait(lock, stopToken, [this] { return !_jobs.empty(); })) {
+    return false;  // stop requested
+  }
+  job = std::move(_jobs.front());
+  _jobs.pop_front();
+  return true;
 }
 
 }  // namespace zalie

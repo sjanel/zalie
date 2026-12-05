@@ -194,6 +194,53 @@ TEST(Snippets, CppAeronet) {
   EXPECT_TRUE(custom.contains("aeronet::HttpClient client(std::move(config));"));
 }
 
+TEST(Snippets, CppAeronetPageLoad) {
+  ResolvedRequest req = MakeGet();
+  req.settings.runScripts = true;
+  std::string_view snippet = Generate(SnippetLanguage::cppAeronet, req);
+  EXPECT_TRUE(snippet.starts_with("#include <aeronet/aeronet-web.hpp>\n")) << snippet;
+  EXPECT_TRUE(snippet.contains("  aeronet::WebClient web;\n"));
+  EXPECT_TRUE(snippet.contains("{.timeout = std::chrono::milliseconds{30000}}"));
+  EXPECT_TRUE(snippet.contains("page->document().documentElement().outerHtml()"));
+  EXPECT_FALSE(snippet.contains("HttpRequest"));
+
+  req.settings.verifyTls = false;
+  req.headers.push_back({"X-Note", "ignored"});
+  snippet = Generate(SnippetLanguage::cppAeronet, req);
+  EXPECT_TRUE(snippet.contains("  aeronet::WebClientConfig config;\n  config.http.tlsVerifyPeer = false;\n"));
+  EXPECT_TRUE(snippet.contains("  aeronet::WebClient web(std::move(config));\n"));
+  EXPECT_TRUE(snippet.contains("sends the URL only"));
+
+  // Only a GET request is loaded as a page.
+  req.method = Method::post;
+  EXPECT_TRUE(Generate(SnippetLanguage::cppAeronet, req).contains("aeronet::HttpClient client"));
+}
+
+TEST(Snippets, CppAeronetPageLoadClientSettings) {
+  // Each setting that differs from the defaults of aeronet, alone.
+  ResolvedRequest timeout = MakeGet();
+  timeout.settings.runScripts = true;
+  timeout.settings.timeoutMs = 5000;
+  timeout.body.assign(std::string_view{"ignored"});
+  std::string_view snippet = Generate(SnippetLanguage::cppAeronet, timeout);
+  EXPECT_TRUE(snippet.contains("  config.http.connectTimeout = std::chrono::milliseconds{5000};\n")) << snippet;
+  EXPECT_FALSE(snippet.contains("tlsVerifyPeer"));
+  EXPECT_TRUE(snippet.contains("sends the URL only"));
+
+  ResolvedRequest http2 = MakeGet();
+  http2.settings.runScripts = true;
+  http2.settings.httpVersion = HttpVersion::http2;
+  snippet = Generate(SnippetLanguage::cppAeronet, http2);
+  EXPECT_TRUE(snippet.contains("  config.http.httpVersion = aeronet::HttpVersionMode::Http2;\n")) << snippet;
+  EXPECT_FALSE(snippet.contains("sends the URL only"));
+
+  ResolvedRequest raw = MakeGet();
+  raw.settings.runScripts = true;
+  raw.settings.decompress = false;
+  snippet = Generate(SnippetLanguage::cppAeronet, raw);
+  EXPECT_TRUE(snippet.contains("  config.http.withDecompression(false);\n")) << snippet;
+}
+
 TEST(Snippets, RawHttp) {
   EXPECT_EQ(Generate(SnippetLanguage::rawHttp, MakePost()),
             "POST /users?team=a&b=1 HTTP/1.1\r\n"

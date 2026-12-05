@@ -32,6 +32,8 @@ jobs:
         run: |
           cmake -S . -B build -A x64 `
             -D ZALIE_BUILD_TESTS=ON `
+            -D ZALIE_ENABLE_HTML=ON `
+            -D ZALIE_ENABLE_JS=ON `
             -D ZALIE_WARNINGS_AS_ERRORS=ON `
             -D OPENSSL_ROOT_DIR="$env:OPENSSL_ROOT_DIR"
 

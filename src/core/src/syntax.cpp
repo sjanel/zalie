@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace zalie {
@@ -374,6 +375,21 @@ void TokenizeLine(SyntaxLanguage language, std::string_view line, SyntaxState& s
   assert(static_cast<std::size_t>(language) < kTokenizers.size());
   out.clear();
   kTokenizers[static_cast<std::size_t>(language)](line, state, out);
+}
+
+void SpansOfLine(std::span<const Token> spans, std::size_t lineBegin, std::size_t lineLength, LineTokens& out) {
+  out.clear();
+  const std::size_t lineEnd = lineBegin + lineLength;
+  // The ends of the spans are sorted as their starts: the first one ending after the start of the line.
+  auto it = std::ranges::upper_bound(spans, lineBegin, {},
+                                     [](const Token& span) { return std::size_t{span.begin} + span.length; });
+  for (; it != spans.end() && it->begin < lineEnd; ++it) {
+    const std::size_t begin = std::max<std::size_t>(it->begin, lineBegin);
+    const std::size_t end = std::min<std::size_t>(std::size_t{it->begin} + it->length, lineEnd);
+    out.push_back({.begin = static_cast<std::uint32_t>(begin - lineBegin),
+                   .length = static_cast<std::uint32_t>(end - begin),
+                   .kind = it->kind});
+  }
 }
 
 }  // namespace zalie

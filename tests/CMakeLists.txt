@@ -29,6 +29,8 @@ foreach(
   encoding
   file-io
   bruno-import
+  html-query
+  html-text
   json-format
   json-path
   latency-histogram
@@ -51,9 +53,11 @@ foreach(
   zalie_add_test(core ${test} zalie::core)
 endforeach()
 
-# A private header of zalie_core.
+# Private headers of zalie_core.
 zalie_add_test(core json-scan zalie::core)
 target_include_directories(zalie_json-scan_test PRIVATE ${PROJECT_SOURCE_DIR}/src/core/src)
+zalie_add_test(core large-stack-thread zalie::core)
+target_include_directories(zalie_large-stack-thread_test PRIVATE ${PROJECT_SOURCE_DIR}/src/core/src)
 
 # Integration tests: real HTTP exchanges against a local aeronet server.
 zalie_add_test(core executor zalie::core aeronet::aeronet_server)
