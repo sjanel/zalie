@@ -56,8 +56,12 @@ headless in `tests/ui`.
 Dependencies are pinned to an archive and its SHA-256 in `cmake/Dependencies.cmake`. To bump one, change both:
 
 ```bash
-curl -sL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.0.tar.gz | sha256sum
+curl -sL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz | sha256sum
 ```
+
+The aeronet URL and hash are cached so they can be overridden. After a pin changes, an existing build keeps its
+previous values; to use the new defaults, reconfigure with
+`cmake --preset debug -U ZALIE_AERONET_URL -U ZALIE_AERONET_SHA256`. Omit those flags if using custom overrides.
 
 Keep the build self-contained: a new dependency must be fetchable with `FetchContent`, buildable statically on the
 three platforms, and justified by what it saves.

@@ -14,7 +14,8 @@ Ideas by theme, roughly by priority within each theme.
 | 0.2 | [Performance tab](#performance-tab) ([first version](#delivery)), the [aeronet settings available today](#available-in-aeronet-not-exposed-yet) |
 | 0.3 | Values extracted from responses into variables, assertions, collection runner, command line runner (sharing the performance engine) |
 | 0.4 | Multipart and file bodies, cookie jar, more authentication schemes, Protocol Buffers bodies (aeronet 1.8.0) |
-| With aeronet | What needs [new client APIs](#needs-new-aeronet-client-apis): timings, connection details, cancellation, multiplexing, WebSocket |
+| Later | [WebSocket sessions](#websocket-sessions) and optional [HTML and JavaScript](#html-and-javascript-pages) tools |
+| With aeronet | What needs [new client APIs](#needs-new-aeronet-client-apis): timings, connection details, cancellation, multiplexing |
 
 ## Performance tab
 
@@ -240,7 +241,8 @@ milestone 0.3. Steps 1 to 3 are done: see the [user guide](guide/performance.md)
 
 ## Exposing the aeronet client
 
-Zalie is pinned on aeronet main until 1.8.0 is released, then follows its tagged releases.
+Zalie follows tagged aeronet releases. The optional HTML, JavaScript, WebSocket and Protobuf modules are not enabled
+in Zalie yet.
 
 ### Available in aeronet, not exposed yet
 
@@ -279,6 +281,35 @@ aeronet 1.8.0 adds `AERONET_ENABLE_PROTOBUF` (header-only, protobuf found on the
 - gRPC would follow (length-prefixed messages over HTTP/2, status in the trailers), but needs the HTTP/2 response
   trailers apart from the headers (aeronet merges them today), and streaming.
 
+### WebSocket sessions
+
+aeronet 1.8.0 provides [`WebSocketClient`](https://github.com/sjanel/aeronet/blob/v1.8.0/docs/protocols/websocket-client.md)
+for `ws://` and `wss://`, with polling, messages, ping / pong,
+`permessage-deflate` and optional reconnection. Zalie could offer a session tab with handshake headers and
+subprotocols, a bounded message history, text and binary send / receive, connection status and close details.
+Run the client on a worker and wake the interface for updates, without polling or redrawing while idle.
+Enable `AERONET_ENABLE_WEBSOCKET` for this feature; TLS and compression still depend on their build options.
+Server-Sent Events are separate and can use the HTTP streaming sink.
+
+### HTML and JavaScript pages
+
+- **HTML extraction**: the optional [HTML module](https://github.com/sjanel/aeronet/blob/v1.8.0/docs/modules/html.md)
+  (`AERONET_ENABLE_HTML`) parses a response with `HtmlDocument` and queries it
+  with CSS selectors. Add a selector view for matching elements, text, attributes and HTML, with extraction into
+  variables and assertions for collection runs. Parse and query on a worker, cache results until the response or
+  selector changes, and clip large result lists. This uses lexbor and does not execute scripts.
+- **JavaScript-generated content**: the experimental [web module](https://github.com/sjanel/aeronet/blob/v1.8.0/docs/modules/web.md)
+  (`AERONET_ENABLE_JS`) adds QuickJS-ng and requires HTML.
+  `WebClient::navigate()` loads a page, executes its scripts and returns the resulting DOM without rendering it.
+  Offer an explicit opt-in page-loading mode to inspect and extract from that DOM, with errors and resource limits
+  visible. It is not a browser preview: its Web APIs are incomplete, navigation can make additional requests, and
+  it runs untrusted code in process. Keep it off by default, preserve local-network protections and assess isolation
+  before offering it to users.
+- **Collection scripts**: investigate whether the same engine can support pre-request and post-response scripts for
+  Bruno and Postman. This needs a separate compatibility API for variables, requests and assertions, plus execution
+  limits and isolation; the web module does not provide those collection scripting APIs.
+- Keep HTML and JavaScript behind separate optional build options so ordinary HTTP use pays neither dependency cost.
+
 ### Needs new aeronet client APIs
 
 An optional per-exchange observer or metadata structure, costing nothing when not requested, would cover most of
@@ -306,11 +337,6 @@ these:
 - **Uploads produced while sent** (a callback instead of a body in memory or a file), and a client-side multipart
   builder (the server has the parser).
 - **Extension methods** (WebDAV, the `QUERY` method draft): `http::Method` is a fixed set.
-- **WebSocket client**: the frame codec works in client mode already; the handshake (`Upgrade` is a reserved request
-  header) and the transport loop are missing. Server-Sent Events can be parsed by Zalie on top of the streaming sink
-  meanwhile.
-- **JavaScript engine**: [aeronet#738](https://github.com/sjanel/aeronet/issues/738) proposes an optional QuickJS
-  (`AERONET_ENABLE_JS`); the same engine would run the scripts of Bruno and Postman collections.
 - HTTP/3 (a research topic in aeronet).
 
 ## Requests
@@ -329,7 +355,7 @@ these:
 - More dynamic variables (`{{$randomInt}}` with bounds, random strings, e-mails...), shared with the generators of
   the performance tab.
 - GraphQL bodies (query and variables, schema introspection).
-- WebSocket and Server-Sent Events sessions.
+- [WebSocket](#websocket-sessions) and Server-Sent Events sessions.
 
 ## Responses
 
@@ -341,6 +367,7 @@ these:
   to disk).
 - The last responses of each request kept, and the diff between two of them.
 - A waterfall of the timings, the redirect chain and the certificate, once aeronet exposes them.
+- HTML selectors and optional JavaScript-generated DOM extraction: see [HTML and JavaScript pages](#html-and-javascript-pages).
 
 ## Automation
 

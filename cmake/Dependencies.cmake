@@ -18,10 +18,10 @@ set(FETCHCONTENT_QUIET ON)
 # aeronet - HTTP/1.1 + HTTP/2 client (and the server, for the integration tests only)
 # ---------------------------------------------------------------------------
 set(ZALIE_AERONET_URL
-    "https://github.com/sjanel/aeronet/archive/9e139bab740946df9324da27a87d53fb48d39c83.tar.gz"
+    "https://github.com/sjanel/aeronet/archive/refs/tags/v1.8.0.tar.gz"
     CACHE STRING "aeronet source archive")
 set(ZALIE_AERONET_SHA256
-    "84d9b0888fa3f66ee5dd80e07e5add2e2f5b462b32d140a90c58999e4d228869"
+    "45e159129352b14dd1975b32a697d58da1020dba3dcd74db00c62f5afc96ab0d"
     CACHE STRING "aeronet source archive SHA-256")
 
 set(AERONET_ENABLE_HTTP_CLIENT ON)
@@ -37,6 +37,8 @@ set(AERONET_ENABLE_BROTLI ${ZALIE_ENABLE_COMPRESSION})
 set(AERONET_ENABLE_SPDLOG OFF)
 set(AERONET_ENABLE_OPENTELEMETRY OFF)
 set(AERONET_ENABLE_PROTOBUF OFF)
+set(AERONET_ENABLE_HTML OFF)
+set(AERONET_ENABLE_JS OFF)
 set(AERONET_ENABLE_GLAZE OFF)
 set(AERONET_ENABLE_JWT OFF)
 set(AERONET_BUILD_TESTS OFF)
@@ -58,8 +60,8 @@ set(glaze_DEVELOPER_MODE OFF)
 set(glaze_ENABLE_FUZZING OFF)
 FetchContent_Declare(
   glaze
-  URL "https://github.com/stephenberry/glaze/archive/refs/tags/v9.0.0.tar.gz"
-  URL_HASH SHA256=dd7b033c5bf6e4308615bb7834c541291d5b20f64121d9a68222a39414635517
+  URL "https://github.com/stephenberry/glaze/archive/refs/tags/v9.1.0.tar.gz"
+  URL_HASH SHA256=55f8a675397c505f9bee6c160e1c26b0085868f185d04d7a7727531fdbff4bd4
   EXCLUDE_FROM_ALL SYSTEM)
 
 # zstd (fetched by aeronet) enables the ASM language: CMake 4.1+ asks whether MSVC is an assembler for it (policy
@@ -89,8 +91,8 @@ endif()
 if(ZALIE_BUILD_APP)
   FetchContent_Declare(
     imgui
-    URL "https://github.com/ocornut/imgui/archive/refs/tags/v1.93.0.tar.gz"
-    URL_HASH SHA256=f7bf6bc76e5d79d40d751096663e6c5d18daf08129dd52e7f7b09e4251c8eeee)
+    URL "https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz"
+    URL_HASH SHA256=ab054563b427b32d3096a1bd975813d355aaabecfeb537f13cfda9d1dedfe2af)
 
   set(GLFW_BUILD_DOCS OFF)
   set(GLFW_BUILD_TESTS OFF)
@@ -105,8 +107,8 @@ if(ZALIE_BUILD_APP)
 
   FetchContent_Declare(
     stb
-    URL "https://github.com/nothings/stb/archive/003501f6d7a8668ce8b6d875e34dd97ad0d5d5b5.tar.gz"
-    URL_HASH SHA256=a6c31950b3bdf05eb92258768ba2a11bd44449490574b1aac67028452288c40d)
+    URL "https://github.com/nothings/stb/archive/6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz"
+    URL_HASH SHA256=87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9)
 
   FetchContent_MakeAvailable(imgui glfw stb)
 
