@@ -19,6 +19,9 @@ First version.
 - **Fetch** sends the request on a worker thread with keep-alive connection reuse, never blocking the interface.
   Cancel with ++esc++.
 - Paste a curl command in the URL bar to turn it into a request.
+- **Run the page scripts** (request setting, `GET`): loads the URL as a web page with the web client of aeronet,
+  running its scripts and following their navigations (a waiting room, a page built by JavaScript), and shows the
+  resulting HTML. Cookies are kept between loads. In the Release builds (`ZALIE_ENABLE_JS`).
 
 ### Responses
 
@@ -28,6 +31,10 @@ First version.
 - Virtualized views: any body size scrolls smoothly. Find, line selection, copy.
 - JSONPath filter of JSON bodies (RFC 9535 without filter expressions), evaluated on the text: key order and number
   precision are kept. Kept per tab and applied to the next responses.
+- Preview of HTML bodies (the default, **Raw** for the source): their text as a text browser shows it, with its
+  headings, lists, tables, links, buttons, form fields and image descriptions.
+- CSS selector filter of HTML bodies: the elements (previewed, or their HTML), their text (`::text`) or an attribute
+  (`::attr(href)`), and embedded JSON data shown pretty-printed. In the Release builds (`ZALIE_ENABLE_HTML`).
 - Response headers, and the request exactly as sent (raw HTTP).
 
 ### Organization

@@ -75,6 +75,7 @@ default value: files written by another version of Zalie load fine.
 | `bodyMode` | `none`, `json`, `text`, `xml`, `form-urlencoded` |
 | `auth.mode` | `inherit`, `none`, `basic`, `bearer`, `api-key` |
 | `settings.httpVersion` | `auto`, `http1.1`, `http2` |
+| `settings.runScripts` | `true` to load the request as a web page, running its scripts. Left out of the file while `false` |
 | `id` | 64-bit identifiers of folders and requests (tabs and history refer to them). Missing or duplicated ids (a hand edit, a merge) are regenerated at load time |
 
 The key order is stable, and the output pretty-printed with one key per line: collections diff and merge well in git.

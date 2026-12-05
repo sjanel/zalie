@@ -35,6 +35,7 @@
 #include "zalie/method.hpp"
 #include "zalie/raw-chars.hpp"
 #include "zalie/request.hpp"
+#include "zalie/syntax.hpp"
 #include "zalie/text-document.hpp"
 #include "zalie/ui/embedded.hpp"
 #include "zalie/ui/perf-tab.hpp"
@@ -515,6 +516,61 @@ TEST_F(AppTest, JsonPathFilter) {
   EXPECT_TRUE(tab.filtered.empty());
   EXPECT_TRUE(tab.filterMessage.empty());
 }
+
+#ifdef ZALIE_ENABLE_HTML
+TEST_F(AppTest, CssSelectorFilterOfAnHtmlBody) {
+  ui::RequestTab& tab = app->newScratchTab();
+  tab.jsonFilter.assign(std::string_view{"$.kept"});
+  showBody("text/html", R"(<ul><li><a href="/a">A</a></li><li><a href="/b">B</a></li></ul>
+<script id="data" type="application/json">{"price": 42}</script>)");
+  frame(2);
+  EXPECT_TRUE(hasItem("##htmlFilter"));
+  EXPECT_FALSE(hasItem("##jsonFilter"));
+  tab.htmlFilter.assign(std::string_view{"a::attr(href)"});
+  frame(2);
+  EXPECT_FALSE(tab.filterError);
+  EXPECT_EQ(View(tab.filtered), "/a\n/b");
+  EXPECT_EQ(View(tab.filterMessage), "2 matches for a::attr(href)");
+  EXPECT_EQ(tab.filterLanguage, SyntaxLanguage::plain);
+  EXPECT_TRUE(tab.htmlDocument.parsed());
+
+  // The elements themselves: their preview, each one on its lines, or their HTML.
+  tab.htmlFilter.assign(std::string_view{"li"});
+  frame(2);
+  EXPECT_EQ(View(tab.filtered), "<li><a href=\"/a\">A</a></li>\n<li><a href=\"/b\">B</a></li>");
+  EXPECT_EQ(tab.filterLanguage, SyntaxFor(ContentKind::html));
+  EXPECT_EQ(View(tab.filteredPretty), "- A\n- B");
+  EXPECT_EQ(tab.filteredPrettyLanguage, SyntaxLanguage::plain);
+  EXPECT_EQ(tab.filteredPrettySpans.size(), 4U);  // bullets and links
+  EXPECT_EQ(tab.filteredPrettyLines.size(), 2U);
+  tab.prettyBody = false;
+  frame(2);
+  tab.prettyBody = true;
+
+  // The data a page embeds, shown as JSON.
+  tab.htmlFilter.assign(std::string_view{"script#data::text"});
+  frame(2);
+  EXPECT_EQ(View(tab.filteredPretty), "{\n  \"price\": 42\n}");
+  EXPECT_EQ(tab.filterLanguage, SyntaxLanguage::json);
+  EXPECT_EQ(tab.filteredPrettyLanguage, SyntaxLanguage::json);
+  EXPECT_TRUE(tab.filteredPrettySpans.empty());
+
+  tab.htmlFilter.assign(std::string_view{"li["});
+  frame(2);
+  EXPECT_TRUE(tab.filterError);
+  EXPECT_EQ(View(tab.filterMessage), "Invalid CSS selector: li[");
+
+  // A new response is parsed again; a JSON one keeps its own filter.
+  tab.htmlFilter.assign(std::string_view{"p::text"});
+  showBody("text/html", "<p>new</p>");
+  frame(2);
+  EXPECT_EQ(View(tab.filtered), "new");
+  showBody("application/json", R"({"kept": true})");
+  frame(2);
+  EXPECT_FALSE(tab.htmlDocument.parsed());
+  EXPECT_EQ(View(tab.filtered), "true");
+}
+#endif
 
 TEST_F(AppTest, JsonPathFilterOfALargeBodyWaitsForEnter) {
   ui::RequestTab& tab = app->newScratchTab();

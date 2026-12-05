@@ -191,5 +191,31 @@ TEST(Syntax, PlainHighlightsVariables) {
             (Expected{{"{{base}}", variable}, {"{{ id }}", variable}}));
 }
 
+TEST(Syntax, SpansOfLine) {
+  // The text "ab cd\nef gh": "ab", "d\nef" (across the line break) and "h" are colored.
+  const std::vector<Token> spans{{.begin = 0, .length = 2, .kind = keyword},
+                                 {.begin = 4, .length = 4, .kind = tag},
+                                 {.begin = 10, .length = 1, .kind = comment}};
+  LineTokens tokens;
+  SpansOfLine(spans, 0, 5, tokens);
+  ASSERT_EQ(tokens.size(), 2U);
+  EXPECT_EQ(tokens[0].begin, 0U);
+  EXPECT_EQ(tokens[0].length, 2U);
+  EXPECT_EQ(tokens[0].kind, keyword);
+  EXPECT_EQ(tokens[1].begin, 4U);
+  EXPECT_EQ(tokens[1].length, 1U);
+  EXPECT_EQ(tokens[1].kind, tag);
+  SpansOfLine(spans, 6, 5, tokens);
+  ASSERT_EQ(tokens.size(), 2U);
+  EXPECT_EQ(tokens[0].begin, 0U);
+  EXPECT_EQ(tokens[0].length, 2U);
+  EXPECT_EQ(tokens[0].kind, tag);
+  EXPECT_EQ(tokens[1].begin, 4U);
+  EXPECT_EQ(tokens[1].kind, comment);
+  // A line without span, after the last one.
+  SpansOfLine(spans, 20, 3, tokens);
+  EXPECT_TRUE(tokens.empty());
+}
+
 }  // namespace
 }  // namespace zalie

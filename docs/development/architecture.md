@@ -34,9 +34,17 @@ TextView draws the visible lines only
 - **Progress is lock-free**: bytes received, announced size and cancellation are atomics shared between the worker
   and the UI. Cancelling stops the transfer at the next received bytes (aeronet has no cross-thread cancellation:
   a request still connecting ends with its timeout, its result is then discarded).
-- **Heavy work happens on the worker**: JSON pretty-printing, content sniffing and line indexing are done once, when
-  the response arrives, never in a frame.
+- **Heavy work happens on the worker**: JSON pretty-printing, the text preview of HTML, content sniffing and line
+  indexing are done once, when the response arrives, never in a frame. The preview (`RenderHtmlText`) is a single
+  pass of an HTML tokenizer, without DOM: linear in the size of the page, in every build.
 - **Completion wakes the UI** through a C function pointer (`glfwPostEmptyEvent`), no polling.
+- **Page loads** (requests that run the scripts of their page) go to one more thread instead, started by the first
+  one: an aeronet `WebClient` per settings runs the scripts there, on a stack of 8 MiB (`std::thread` cannot choose
+  it, and its default of 512 KiB on macOS or 1 MiB on Windows is below what QuickJS-ng is allowed to use). The pages
+  are loaded one at a time, their DOM serialized into the response body; the clients, and their cookies, live as long
+  as the executor.
+- **HTML bodies are parsed on demand**: the first CSS selector typed parses the body into an aeronet `HtmlDocument`
+  (lexbor) kept by the tab until its next response; each selector then only walks the tree.
 
 ## Life of a performance run
 
@@ -127,7 +135,7 @@ On the development machine (Linux, Release build, clang 23):
 
 | | |
 | - | - |
-| Executable | 5.7 MB (5.1 MB stripped); links only the C++ runtime and OpenSSL |
+| Executable | 5.7 MB (5.1 MB stripped) without the HTML and JavaScript support, about 4.7 MB more with it (`ZALIE_ENABLE_HTML`, `ZALIE_ENABLE_JS`, on in Release builds); links only the C++ runtime and OpenSSL |
 | Start to first frame | under 0.2 s |
 | Memory | about 125 MB resident, of which about 75 MB of shared libraries of the OpenGL driver (Mesa: LLVM, gallium) and about 40 MB anonymous |
 | A frame with a 300 000 lines JSON body | under 50 ms in a *debug* build (headless test `AppTest.LargeBodiesStayFast`) |

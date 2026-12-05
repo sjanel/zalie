@@ -234,8 +234,12 @@ void TextView(const char* strId, std::string_view text, const LineIndex& lines, 
         }
       }
       // Tokens, then the plain gaps between them.
-      SyntaxState syntaxState = lines.stateAt(idx);
-      TokenizeLine(options.language, line, syntaxState, tokens);
+      if (options.spans.empty()) {
+        SyntaxState syntaxState = lines.stateAt(idx);
+        TokenizeLine(options.language, line, syntaxState, tokens);
+      } else {
+        SpansOfLine(options.spans, lines.lineBegin(idx), line.size(), tokens);
+      }
       float x = textX;
       std::size_t pos = 0;
       const float clipRight = windowPos.x + windowSize.x;

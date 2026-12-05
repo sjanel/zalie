@@ -5,6 +5,7 @@
 #include <amc/vector.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 #include "zalie/raw-chars.hpp"
@@ -38,6 +39,8 @@ struct TextViewState {
 
 struct TextViewOptions {
   SyntaxLanguage language{SyntaxLanguage::plain};
+  // Colors of the text, when not empty: instead of those of 'language' (see SpansOfLine).
+  std::span<const Token> spans;
   ImVec2 size{0, 0};
   bool lineNumbers{true};
   bool border{false};

@@ -21,7 +21,7 @@ class VariableScope {
   void addLayer(const KeyValues& variables);
 
   // Adds one variable.
-  void add(std::string_view name, std::string_view value) { _entries.push_back({name, value}); }
+  void add(std::string_view name, std::string_view value) { _entries.emplace_back(name, value); }
 
   // Adds every entry of 'other', after the ones of this scope.
   void addScope(const VariableScope& other) {

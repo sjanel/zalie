@@ -338,39 +338,82 @@ void GenerateGo(const ResolvedRequest& req, RawChars32& out) {
             "\tfmt.Println(res.Status)\n\tfmt.Println(string(body))\n}\n");
 }
 
+// Whether the client settings of a request are the defaults of aeronet.
+bool HasDefaultClientConfig(const RequestSettings& settings) noexcept {
+  return settings.followRedirects && settings.verifyTls && IsDefaultTimeout(settings) &&
+         settings.httpVersion == HttpVersion::automatic && settings.decompress;
+}
+
+// Writes the settings of a request that differ from the defaults of aeronet, as assignments to the fields of
+// 'config' (an HttpClientConfig).
+void AppendCppClientConfig(const RequestSettings& settings, std::string_view config, RawChars32& out) {
+  if (!IsDefaultTimeout(settings)) {
+    for (std::string_view field : {std::string_view{"connectTimeout"}, std::string_view{"requestTimeout"}}) {
+      AppendAll(out, "  ", config, ".", field, " = std::chrono::milliseconds{", settings.timeoutMs, "};\n");
+    }
+  }
+  if (!settings.followRedirects) {
+    AppendAll(out, "  ", config, ".followRedirects = false;\n");
+  }
+  if (!settings.verifyTls) {
+    AppendAll(out, "  ", config, ".tlsVerifyPeer = false;\n");
+  }
+  if (settings.httpVersion == HttpVersion::http1) {
+    AppendAll(out, "  ", config, ".httpVersion = aeronet::HttpVersionMode::Http1_1;\n");
+  } else if (settings.httpVersion == HttpVersion::http2) {
+    AppendAll(out, "  ", config, ".httpVersion = aeronet::HttpVersionMode::Http2;\n");
+  }
+  if (!settings.decompress) {
+    AppendAll(out, "  ", config, ".withDecompression(false);\n");
+  }
+}
+
+// A request loaded as a web page: aeronet::WebClient runs its scripts.
+void GenerateCppAeronetPage(const ResolvedRequest& req, RawChars32& out) {
+  const RequestSettings& settings = req.settings;
+  AppendAll(out,
+            "#include <aeronet/aeronet-web.hpp>\n"
+            "#include <aeronet/html-element.hpp>\n\n"
+            "#include <chrono>\n#include <iostream>\n#include <utility>\n\nint main() {\n");
+  if (HasDefaultClientConfig(settings)) {
+    AppendAll(out, "  aeronet::WebClient web;\n\n");
+  } else {
+    AppendAll(out, "  aeronet::WebClientConfig config;\n");
+    AppendCppClientConfig(settings, "config.http", out);
+    AppendAll(out, "  aeronet::WebClient web(std::move(config));\n\n");
+  }
+  if (!req.headers.empty() || !req.body.empty()) {
+    AppendAll(out, "  // A page load sends the URL only: not the headers nor the body of the request.\n");
+  }
+  AppendAll(out, "  // Loads the page and runs its scripts, until its load event.\n  auto page = web.navigate(",
+            CppQuoted(req.url), ", {.timeout = std::chrono::milliseconds{", std::max(settings.timeoutMs, 1U),
+            "}});\n"
+            "  if (!page) {\n"
+            "    std::cerr << \"page load failed: \" << aeronet::ErrcToStr(page.error()) << '\\n';\n"
+            "    return 1;\n"
+            "  }\n"
+            "  std::cout << page->status() << ' ' << page->url() << '\\n'\n"
+            "            << page->document().documentElement().outerHtml() << '\\n';\n"
+            "}\n");
+}
+
 void GenerateCppAeronet(const ResolvedRequest& req, RawChars32& out) {
   const RequestSettings& settings = req.settings;
+  if (settings.runScripts && req.method == Method::get) {
+    GenerateCppAeronetPage(req, out);
+    return;
+  }
   AppendAll(out, "#include <aeronet/aeronet-client.hpp>\n\n");
-  const bool customConfig = !settings.followRedirects || !settings.verifyTls || !IsDefaultTimeout(settings) ||
-                            settings.httpVersion != HttpVersion::automatic || !settings.decompress;
   if (!IsDefaultTimeout(settings)) {
     AppendAll(out, "#include <chrono>\n");
   }
   AppendAll(out, "#include <iostream>\n#include <utility>\n\nint main() {\n");
-  if (customConfig) {
-    AppendAll(out, "  aeronet::HttpClientConfig config;\n");
-    if (!IsDefaultTimeout(settings)) {
-      for (std::string_view field : {std::string_view{"connectTimeout"}, std::string_view{"requestTimeout"}}) {
-        AppendAll(out, "  config.", field, " = std::chrono::milliseconds{", settings.timeoutMs, "};\n");
-      }
-    }
-    if (!settings.followRedirects) {
-      AppendAll(out, "  config.followRedirects = false;\n");
-    }
-    if (!settings.verifyTls) {
-      AppendAll(out, "  config.tlsVerifyPeer = false;\n");
-    }
-    if (settings.httpVersion == HttpVersion::http1) {
-      AppendAll(out, "  config.httpVersion = aeronet::HttpVersionMode::Http1_1;\n");
-    } else if (settings.httpVersion == HttpVersion::http2) {
-      AppendAll(out, "  config.httpVersion = aeronet::HttpVersionMode::Http2;\n");
-    }
-    if (!settings.decompress) {
-      AppendAll(out, "  config.withDecompression(false);\n");
-    }
-    AppendAll(out, "  aeronet::HttpClient client(std::move(config));\n\n");
-  } else {
+  if (HasDefaultClientConfig(settings)) {
     AppendAll(out, "  aeronet::HttpClient client;\n\n");
+  } else {
+    AppendAll(out, "  aeronet::HttpClientConfig config;\n");
+    AppendCppClientConfig(settings, "config", out);
+    AppendAll(out, "  aeronet::HttpClient client(std::move(config));\n\n");
   }
   AppendAll(out, "  aeronet::HttpRequest request = client.makeRequest(aeronet::http::Method::", MethodToStr(req.method),
             ", ", CppQuoted(req.url), ");\n");

@@ -6,12 +6,14 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cassert>
 #include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -19,6 +21,8 @@
 #include "zalie/curl-import.hpp"
 #include "zalie/exchange.hpp"
 #include "zalie/executor.hpp"
+#include "zalie/html-query.hpp"
+#include "zalie/html-text.hpp"
 #include "zalie/json-format.hpp"
 #include "zalie/json-path.hpp"
 #include "zalie/key-value.hpp"
@@ -441,7 +445,7 @@ void App::drawRequestEditor(RequestTab& tab, Request& request, ImVec2 size) {
     }
     if (section("Settings", RequestSection::settings)) {
       ImGui::BeginChild("##settingsContent");
-      if (DrawSettingsEditor(request.settings)) {
+      if (DrawSettingsEditor(request.settings, request.method)) {
         touch(pCollection);
       }
       ImGui::EndChild();
@@ -584,7 +588,7 @@ bool App::DrawAuthEditor(Auth& auth, bool allowInherit) {
   return modified;
 }
 
-bool App::DrawSettingsEditor(RequestSettings& settings) {
+bool App::DrawSettingsEditor(RequestSettings& settings, Method method) {
   bool modified = false;
   const float scale = ImGui::GetStyle().FontScaleDpi;
   ImGui::SetNextItemWidth(160.0F * scale);
@@ -594,6 +598,18 @@ bool App::DrawSettingsEditor(RequestSettings& settings) {
   modified |= ImGui::Checkbox("Follow redirects", &settings.followRedirects);
   modified |= ImGui::Checkbox("Verify TLS certificate", &settings.verifyTls);
   modified |= ImGui::Checkbox("Decompress responses (gzip, deflate, zstd, br)", &settings.decompress);
+  if constexpr (Executor::kPageLoads) {
+    ImGui::BeginDisabled(method != Method::get);
+    modified |= ImGui::Checkbox("Run the page scripts (JavaScript)", &settings.runScripts);
+    ImGui::EndDisabled();
+    ImGui::PushTextWrapPos(0);
+    TextDim(method == Method::get
+                ? "Loads the URL as a browser would, without rendering it: runs its scripts, follows their navigations "
+                  "(a waiting room, a page built by JavaScript), then shows the resulting HTML. Only the URL is sent. "
+                  "The scripts run inside Zalie: load the pages you trust."
+                : "Running the page scripts is for GET requests only.");
+    ImGui::PopTextWrapPos();
+  }
   static constexpr std::array kVersions{std::pair{HttpVersion::automatic, "Automatic (ALPN)"},
                                         std::pair{HttpVersion::http1, "HTTP/1.1"},
                                         std::pair{HttpVersion::http2, "HTTP/2 (h2 / h2c)"}};
@@ -684,15 +700,27 @@ void App::drawResponse(RequestTab& tab, float height) {
   for (std::string_view warning : response.warnings) {
     TextColored(pal.warning, warning);
   }
+  if (response.pageLoad()) {
+    if (response.pageUrl == exchange.request.url) {
+      TextDim("Page loaded with its scripts.");
+    } else {
+      TextDim("Page loaded with its scripts, ended at:");
+      ImGui::PushTextWrapPos(0);
+      TextDim(response.pageUrl);
+      ImGui::PopTextWrapPos();
+    }
+  }
 
   switch (tab.responseSection) {
     case ResponseSection::body:
       drawResponseBody(tab, ImGui::GetContentRegionAvail().y);
       break;
     case ResponseSection::headers:
-      if (ImGui::BeginTable("##responseHeaders", 2,
-                            ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY |
-                                ImGuiTableFlags_Resizable)) {
+      if (response.pageLoad()) {
+        TextDim("No headers for a page load: the web client of aeronet does not expose them.");
+      } else if (ImGui::BeginTable("##responseHeaders", 2,
+                                   ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY |
+                                       ImGuiTableFlags_Resizable)) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 220.0F * scale);
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
@@ -740,12 +768,13 @@ void App::drawResponseBody(RequestTab& tab, float height) {
   const ResponseBody& body = response.body;
   const float scale = ImGui::GetStyle().FontScaleDpi;
 
-  // Toolbar: Pretty | Raw, kind, JSONPath filter (JSON bodies), find, copy.
+  // Toolbar: Pretty | Raw (JSON) or Preview | Raw (HTML), kind, filter (JSONPath, CSS selector), find, copy.
   const ImGuiStyle& style = ImGui::GetStyle();
   if (body.hasPretty()) {
-    static constexpr std::array<const char*, 2> kModes{"Pretty", "Raw"};
+    static constexpr std::array<const char*, 2> kJsonModes{"Pretty", "Raw"};
+    static constexpr std::array<const char*, 2> kHtmlModes{"Preview", "Raw"};
     std::size_t mode = tab.prettyBody ? 0 : 1;
-    if (SegmentedControl("##bodyMode", kModes, mode)) {
+    if (SegmentedControl("##bodyMode", body.kind == ContentKind::html ? kHtmlModes : kJsonModes, mode)) {
       tab.prettyBody = mode == 0;
       tab.bodyView.reset();
     }
@@ -755,7 +784,10 @@ void App::drawResponseBody(RequestTab& tab, float height) {
   TextDim(ContentKindName(body.kind));
   const bool textual =
       body.kind != ContentKind::image && body.kind != ContentKind::binary && body.kind != ContentKind::empty;
-  const bool filterable = body.kind == ContentKind::json;
+  bool filterable = body.kind == ContentKind::json;
+  if constexpr (HtmlQuery::kAvailable) {
+    filterable = filterable || body.kind == ContentKind::html;
+  }
   std::size_t nbMatches = 0;
   if (textual) {
     ImGui::SameLine();
@@ -764,15 +796,23 @@ void App::drawResponseBody(RequestTab& tab, float height) {
     if (filterable) {
       ImGui::SetNextItemWidth(
           std::max(80.0F * scale, ImGui::GetContentRegionAvail().x - findWidth - buttonsWidth - style.ItemSpacing.x));
+      const bool json = body.kind == ContentKind::json;
       {
         ScopedFont mono(GetFonts().pMono, Fonts::kMonoSize);
-        InputText("##jsonFilter", tab.jsonFilter, 0, "$.filter  (JSONPath)");
+        if (json) {
+          InputText("##jsonFilter", tab.jsonFilter, 0, "$.filter  (JSONPath)");
+        } else {
+          InputText("##htmlFilter", tab.htmlFilter, 0, "css selector  (a::attr(href), h1::text)");
+        }
       }
       const bool submitted = ImGui::IsItemDeactivated();
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-        ImGui::SetTooltip("Filter the body with a JSONPath: $.items[*].id, $..name, $.list[-1], $.list[0:5]...");
+        ImGui::SetTooltip(json ? "Filter the body with a JSONPath: $.items[*].id, $..name, $.list[-1], $.list[0:5]..."
+                               : "Select elements with a CSS selector (div.price, table#fees td:nth-child(2)...): "
+                                 "their HTML,\nor their text with ::text (h1::text), or an attribute with ::attr(name) "
+                                 "(a::attr(href)).");
       }
-      UpdateJsonFilter(tab, submitted);
+      UpdateBodyFilter(tab, submitted);
       ImGui::SameLine();
     } else {
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
@@ -791,9 +831,14 @@ void App::drawResponseBody(RequestTab& tab, float height) {
   const bool filtered = filterable && !tab.filterError && !tab.appliedFilter.empty();
   std::string_view text = body.text(tab.prettyBody);
   const LineIndex* pLines = &body.lines(tab.prettyBody);
+  SyntaxLanguage language = body.language(tab.prettyBody);
+  std::span<const Token> spans = body.spans(tab.prettyBody);
   if (filtered) {
-    text = tab.prettyBody ? std::string_view(tab.filteredPretty) : std::string_view(tab.filtered);
-    pLines = tab.prettyBody ? &tab.filteredPrettyLines : &tab.filteredLines;
+    const bool pretty = tab.prettyBody && !tab.filteredPretty.empty();
+    text = pretty ? std::string_view(tab.filteredPretty) : std::string_view(tab.filtered);
+    pLines = pretty ? &tab.filteredPrettyLines : &tab.filteredLines;
+    language = pretty ? tab.filteredPrettyLanguage : tab.filterLanguage;
+    spans = pretty ? std::span<const Token>(tab.filteredPrettySpans) : std::span<const Token>{};
   }
   if (textual) {
     nbMatches = UpdateMatches(text, tab.bodyView);
@@ -860,22 +905,27 @@ void App::drawResponseBody(RequestTab& tab, float height) {
       HexView("##hex", body.raw, ImVec2(0, contentHeight));
       break;
     default:
-      TextView(
-          "##body", text, *pLines, tab.bodyView,
-          {.language = SyntaxFor(body.kind), .size = ImVec2(0, contentHeight), .lineNumbers = true, .border = false});
+      TextView("##body", text, *pLines, tab.bodyView,
+               {.language = language,
+                .spans = spans,
+                .size = ImVec2(0, contentHeight),
+                .lineNumbers = true,
+                .border = false});
       break;
   }
 }
 
-void App::UpdateJsonFilter(RequestTab& tab, bool submitted) {
+void App::UpdateBodyFilter(RequestTab& tab, bool submitted) {
   // Up to this size the filter follows the typing; above, it is applied on Enter (or when the field loses focus).
   static constexpr std::size_t kLiveFilterMaxBytes = std::size_t{1} << 20U;
   static constexpr std::size_t kMaxFilteredBytes = std::size_t{256} << 20U;
-  const std::string_view query = Trim(tab.jsonFilter);
+  const Response& response = tab.exchange->response;
+  const ResponseBody& body = response.body;
+  const bool json = body.kind == ContentKind::json;
+  const std::string_view query = Trim(json ? tab.jsonFilter : tab.htmlFilter);
   if (!tab.filterDirty && query == View(tab.appliedFilter)) {
     return;
   }
-  const ResponseBody& body = tab.exchange->response.body;
   if (!submitted && !tab.filterDirty && body.raw.size() > kLiveFilterMaxBytes) {
     static constexpr std::string_view kHint = "Press Enter to apply the filter";
     if (View(tab.filterMessage) != kHint) {
@@ -891,26 +941,62 @@ void App::UpdateJsonFilter(RequestTab& tab, bool submitted) {
   tab.filteredPretty.clear();
   tab.filteredLines.clear();
   tab.filteredPrettyLines.clear();
+  tab.filteredPrettySpans.clear();
   tab.bodyView.reset();
   if (query.empty()) {
     return;
   }
-  auto result = EvaluateJsonPath(body.raw, query);
-  if (!result) {
-    tab.filterError = true;
-    tab.filterMessage = std::move(result.error());
-    return;
+  std::size_t nbMatches = 0;
+  std::size_t written = 0;
+  bool truncated = false;
+  if (json) {
+    auto result = EvaluateJsonPath(body.raw, query);
+    if (!result) {
+      tab.filterError = true;
+      tab.filterMessage = std::move(result.error());
+      return;
+    }
+    written = JoinJsonPathMatches(*result, tab.filtered, kMaxFilteredBytes);
+    nbMatches = result->matches.size();
+    truncated = result->truncated;
+    [[maybe_unused]] const bool valid = PrettyPrintJson(tab.filtered, tab.filteredPretty);
+    assert(valid);  // the matches are valid JSON values
+    tab.filterLanguage = tab.filteredPrettyLanguage = SyntaxLanguage::json;
+  } else {
+    if (!tab.htmlDocument.parsed()) {
+      tab.htmlDocument.parse(body.raw, response.contentType());
+    }
+    auto result = tab.htmlDocument.select(query, tab.filtered, kMaxFilteredBytes);
+    if (!result) {
+      tab.filterError = true;
+      tab.filterMessage = std::move(result.error());
+      return;
+    }
+    written = result->nbWritten;
+    nbMatches = result->nbMatches;
+    if (result->extract == HtmlExtract::outerHtml) {
+      // The preview of the matches, each one on its own lines (the same selection, as blocks).
+      tab.filterLanguage = SyntaxFor(ContentKind::html);
+      tab.filteredPrettyLanguage = SyntaxLanguage::plain;
+      RawChars blocks;
+      [[maybe_unused]] const auto again = tab.htmlDocument.select(query, blocks, kMaxFilteredBytes, "<div></div>");
+      assert(again);
+      HtmlTextOptions options;
+      options.scripting = response.pageLoad();
+      RenderHtmlText(blocks, tab.filteredPretty, tab.filteredPrettySpans, options);
+    } else if (written == 1 && PrettyPrintJson(tab.filtered, tab.filteredPretty)) {
+      // A text that is JSON (the data embedded in a page: script#__NEXT_DATA__::text) is shown as JSON.
+      tab.filterLanguage = tab.filteredPrettyLanguage = SyntaxLanguage::json;
+    } else {
+      tab.filterLanguage = SyntaxLanguage::plain;
+      tab.filteredPretty.clear();
+    }
   }
-  const std::size_t written = JoinJsonPathMatches(*result, tab.filtered, kMaxFilteredBytes);
-  if (!PrettyPrintJson(tab.filtered, tab.filteredPretty)) {
-    tab.filteredPretty.clear();  // cannot happen: the matches are valid JSON values
-  }
-  tab.filteredLines.build(tab.filtered, SyntaxLanguage::json);
-  tab.filteredPrettyLines.build(tab.filteredPretty, SyntaxLanguage::json);
+  tab.filteredLines.build(tab.filtered, tab.filterLanguage);
+  tab.filteredPrettyLines.build(tab.filteredPretty, tab.filterLanguage);
 
-  const std::size_t nbMatches = result->matches.size();
   AppendAll(tab.filterMessage, nbMatches, std::string_view{nbMatches == 1 ? " match" : " matches"},
-            std::string_view{result->truncated ? " (or more)" : ""}, " for ", query);
+            std::string_view{truncated ? " (or more)" : ""}, " for ", query);
   if (written < nbMatches) {
     AppendAll(tab.filterMessage, " - the first ", written, " are shown");
   }

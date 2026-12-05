@@ -76,6 +76,32 @@ class ExecutorTest : public ::testing::Test {
                      }
                      writer.end();
                    });
+    // Web pages, for the page loads: their scripts change the document, navigate, fail or never end.
+    const auto html = [](std::string_view body) {
+      return [body](const aeronet::HttpRequestView& req) { return req.makeResponse(200, body, "text/html"); };
+    };
+    router.setPath(aeronet::http::Method::GET, "/page",
+                   html("<html><head><title>Shop</title></head><body><div id=root></div><script>"
+                        "document.getElementById('root').innerHTML = '<p class=price>42</p>';</script></body></html>"));
+    router.setPath(aeronet::http::Method::GET, "/page-navigates", html("<script>location.href = '/page';</script>"));
+    router.setPath(aeronet::http::Method::GET, "/page-errors",
+                   html("<script>throw new TypeError('one');</script><script>throw new Error('two');</script>"
+                        "<script>null.x;</script><script>throw 4;</script><script>throw 5;</script>"));
+    router.setPath(aeronet::http::Method::GET, "/page-endless", html("<p>start</p><script>for (;;) {}</script>"));
+    router.setPath(aeronet::http::Method::GET, "/page-removed",
+                   html("<p>gone</p><script>document.documentElement.remove();</script>"));
+    router.setPath(aeronet::http::Method::GET, "/page-ping", html("<script>location.href = '/page-pong';</script>"));
+    router.setPath(aeronet::http::Method::GET, "/page-pong", html("<script>location.href = '/page-ping';</script>"));
+    // The cookie set by a first page is sent back with the next loads, as by a waiting room.
+    router.setPath(aeronet::http::Method::GET, "/page-login", [](const aeronet::HttpRequestView& req) {
+      aeronet::HttpResponse resp = req.makeResponse(200, "<p>welcome</p>", "text/html");
+      resp.headerAddLine("set-cookie", "token=zalie42; Path=/");
+      return resp;
+    });
+    router.setPath(aeronet::http::Method::GET, "/page-whoami", [](const aeronet::HttpRequestView& req) {
+      return req.makeResponse(200, "<p id=cookie>" + std::string(req.headerValueOrEmpty("cookie")) + "</p>",
+                              "text/html");
+    });
     _server = std::make_unique<aeronet::SingleHttpServer>(
         aeronet::HttpServerConfig{}.withPort(0).withKeepAliveTimeout(5s).withPollInterval(20ms), std::move(router));
     _port = _server->port();
@@ -336,6 +362,176 @@ TEST_F(ExecutorTest, ManyConcurrentRequests) {
   }
   EXPECT_EQ(executor().pendingCount(), 0U);
 }
+
+#ifdef ZALIE_ENABLE_JS
+
+// A GET request loaded as a web page.
+ResolvedRequest PageRequest(ResolvedRequest req) {
+  req.settings.runScripts = true;
+  return req;
+}
+
+TEST_F(ExecutorTest, PageLoadRunsTheScripts) {
+  const Executor::Ticket ticket = executor().submit(PageRequest(makeRequest("/page")), 0);
+  const Exchange exchange = waitFor(ticket.id);
+  const Response& response = exchange.response;
+  ASSERT_TRUE(response.ok()) << response.error;
+  EXPECT_EQ(response.status, 200);
+  EXPECT_EQ(response.reason, "OK");
+  EXPECT_TRUE(response.pageLoad());
+  EXPECT_EQ(response.pageUrl, url("/page"));
+  EXPECT_TRUE(response.headers.empty());
+  EXPECT_TRUE(response.warnings.empty());
+  EXPECT_EQ(response.contentType(), Response::kPageContentType);
+  const std::string_view dom(response.body.raw);
+  EXPECT_TRUE(dom.starts_with("<html><head><title>Shop</title></head>")) << dom;
+  EXPECT_TRUE(dom.contains(R"(<div id="root"><p class="price">42</p></div>)")) << dom;  // written by the script
+  EXPECT_EQ(response.body.kind, ContentKind::html);
+  EXPECT_EQ(response.body.text(true), "Shop\n\n42");  // the preview
+  EXPECT_EQ(ticket.progress->bytesReceived.load(), dom.size());
+  EXPECT_GT(response.timings.total.count(), 0);
+}
+
+TEST_F(ExecutorTest, PageLoadFollowsTheNavigationsOfTheScripts) {
+  const Exchange exchange = send(PageRequest(makeRequest("/page-navigates")));
+  ASSERT_TRUE(exchange.response.ok()) << exchange.response.error;
+  EXPECT_EQ(exchange.response.pageUrl, url("/page"));
+  EXPECT_TRUE(std::string_view(exchange.response.body.raw).contains("<title>Shop</title>"));
+}
+
+TEST_F(ExecutorTest, PageLoadReportsTheFirstScriptErrors) {
+  const Exchange exchange = send(PageRequest(makeRequest("/page-errors")));
+  const Response& response = exchange.response;
+  ASSERT_TRUE(response.ok()) << response.error;
+  ASSERT_EQ(response.warnings.size(), 4U);
+  EXPECT_EQ(response.warnings[0], "Script error: TypeError: one");
+  EXPECT_EQ(response.warnings[1], "Script error: Error: two");
+  EXPECT_TRUE(response.warnings[2].starts_with("Script error: TypeError: ")) << response.warnings[2];
+  EXPECT_EQ(response.warnings[3], "And 2 more script errors.");
+}
+
+TEST_F(ExecutorTest, PageLoadStoppedByTheTimeout) {
+  ResolvedRequest req = PageRequest(makeRequest("/page-endless"));
+  req.settings.timeoutMs = 300;
+  const Exchange exchange = send(std::move(req));
+  ASSERT_TRUE(exchange.response.ok()) << exchange.response.error;
+  EXPECT_TRUE(std::string_view(exchange.response.body.raw).contains("<p>start</p>"));
+  ASSERT_FALSE(exchange.response.warnings.empty());
+  EXPECT_TRUE(exchange.response.warnings.back().contains("still loading at the timeout"));
+}
+
+TEST_F(ExecutorTest, PageLoadsKeepTheirCookies) {
+  ASSERT_TRUE(send(PageRequest(makeRequest("/page-login"))).response.ok());
+  const Exchange exchange = send(PageRequest(makeRequest("/page-whoami")));
+  ASSERT_TRUE(exchange.response.ok()) << exchange.response.error;
+  EXPECT_TRUE(std::string_view(exchange.response.body.raw).contains("<p id=\"cookie\">token=zalie42</p>"))
+      << std::string_view(exchange.response.body.raw);
+}
+
+TEST_F(ExecutorTest, PageLoadSendsTheUrlOnly) {
+  ResolvedRequest req = PageRequest(makeRequest("/page"));
+  req.headers.push_back({"x-custom", "value"});
+  const Exchange exchange = send(std::move(req));
+  ASSERT_TRUE(exchange.response.ok()) << exchange.response.error;
+  ASSERT_EQ(exchange.response.warnings.size(), 1U);
+  EXPECT_TRUE(exchange.response.warnings[0].contains("sends the URL only"));
+
+  ResolvedRequest withBody = PageRequest(makeRequest("/page"));
+  withBody.body.assign(std::string_view{"ignored"});
+  const Exchange other = send(std::move(withBody));
+  ASSERT_EQ(other.response.warnings.size(), 1U);
+  EXPECT_TRUE(other.response.warnings[0].contains("sends the URL only"));
+}
+
+TEST_F(ExecutorTest, PageLoadOfADocumentWithoutRoot) {
+  const Exchange exchange = send(PageRequest(makeRequest("/page-removed")));
+  ASSERT_TRUE(exchange.response.ok()) << exchange.response.error;
+  EXPECT_TRUE(exchange.response.body.raw.empty());
+  EXPECT_EQ(exchange.response.body.kind, ContentKind::empty);
+}
+
+TEST_F(ExecutorTest, PageScriptsRunForGetRequestsOnly) {
+  ResolvedRequest req = PageRequest(makeRequest("/echo", Method::post));
+  req.body.assign(std::string_view{"payload"});
+  const Exchange exchange = send(std::move(req));
+  ASSERT_TRUE(exchange.response.ok()) << exchange.response.error;
+  EXPECT_FALSE(exchange.response.pageLoad());
+  EXPECT_EQ(std::string_view(exchange.response.body.raw), "payload");
+  ASSERT_EQ(exchange.response.warnings.size(), 1U);
+  EXPECT_TRUE(exchange.response.warnings[0].contains("GET requests only"));
+}
+
+TEST_F(ExecutorTest, PageLoadFailures) {
+  ResolvedRequest refused = PageRequest(ResolvedRequest{});
+  refused.url = "http://127.0.0.1:1/";
+  refused.settings.timeoutMs = 2000;
+  Exchange exchange = send(std::move(refused));
+  EXPECT_EQ(exchange.response.state, ExchangeState::failed);
+  EXPECT_FALSE(exchange.response.pageLoad());
+  EXPECT_TRUE(exchange.response.error.starts_with("Could not load the page")) << exchange.response.error;
+  EXPECT_EQ(exchange.response.body.kind, ContentKind::empty);
+
+  ResolvedRequest invalid = PageRequest(ResolvedRequest{});
+  invalid.url = "ftp://host/file";
+  exchange = send(std::move(invalid));
+  EXPECT_EQ(exchange.response.state, ExchangeState::failed);
+  EXPECT_TRUE(exchange.response.error.starts_with("Invalid URL for a page")) << exchange.response.error;
+
+  exchange = send(PageRequest(makeRequest("/page-ping")));
+  EXPECT_EQ(exchange.response.state, ExchangeState::failed);
+  EXPECT_EQ(exchange.response.error, "The scripts of the page started too many navigations.");
+}
+
+TEST_F(ExecutorTest, PageLoadLimitAndCancellation) {
+  _executor = std::make_unique<Executor>(Executor::Options{.maxBodyBytes = 20, .nbWorkers = 1});
+  Exchange exchange = send(PageRequest(makeRequest("/page")));
+  EXPECT_EQ(exchange.response.state, ExchangeState::failed);
+  EXPECT_TRUE(exchange.response.error.contains("too large")) << exchange.response.error;
+  EXPECT_EQ(exchange.response.body.raw.size(), 20U);
+
+  // The loads run one at a time: the second one waits for the first one, and is cancelled meanwhile.
+  _executor.reset();
+  ResolvedRequest endless = PageRequest(makeRequest("/page-endless"));
+  endless.settings.timeoutMs = 300;
+  const Executor::Ticket first = executor().submit(std::move(endless), 0);
+  const Executor::Ticket queued = executor().submit(PageRequest(makeRequest("/page")), 0);
+  Executor::Cancel(queued);
+  EXPECT_EQ(waitFor(queued.id).response.error, "Cancelled before being sent.");
+  EXPECT_TRUE(waitFor(first.id).response.ok());
+
+  // Cancelled while loading: the page is dropped when the load ends.
+  ResolvedRequest slow = PageRequest(makeRequest("/page-endless"));
+  slow.settings.timeoutMs = 300;
+  const Executor::Ticket loading = executor().submit(std::move(slow), 0);
+  std::this_thread::sleep_for(50ms);
+  Executor::Cancel(loading);
+  exchange = waitFor(loading.id);
+  EXPECT_EQ(exchange.response.state, ExchangeState::cancelled);
+  EXPECT_EQ(exchange.response.error, "Cancelled.");
+}
+
+TEST_F(ExecutorTest, DestructionDuringAPageLoad) {
+  ResolvedRequest endless = PageRequest(makeRequest("/page-endless"));
+  endless.settings.timeoutMs = 300;
+  (void)executor().submit(std::move(endless), 0);
+  (void)executor().submit(PageRequest(makeRequest("/page")), 0);
+  std::this_thread::sleep_for(50ms);
+  _executor.reset();  // waits for the page in progress, drops the queued one
+  SUCCEED();
+}
+
+#else
+
+TEST_F(ExecutorTest, PageScriptsNeedTheirBuildOption) {
+  ResolvedRequest req = makeRequest("/json");
+  req.settings.runScripts = true;
+  const Exchange exchange = send(std::move(req));
+  ASSERT_TRUE(exchange.response.ok()) << exchange.response.error;
+  ASSERT_EQ(exchange.response.warnings.size(), 1U);
+  EXPECT_TRUE(exchange.response.warnings[0].contains("ZALIE_ENABLE_JS"));
+}
+
+#endif
 
 TEST_F(ExecutorTest, DestructionWithPendingRequests) {
   Executor& single = executor(1);

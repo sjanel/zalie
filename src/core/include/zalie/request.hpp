@@ -50,6 +50,9 @@ struct RequestSettings {
   bool followRedirects{true};
   bool verifyTls{true};
   bool decompress{true};
+  // Load a GET request as a web page: run its scripts and follow their navigations (aeronet WebClient), the response
+  // being the resulting DOM. Only the URL is sent. Left out of the collection file while false.
+  bool runScripts{false};
 };
 
 // A saved request of a collection. Values may contain {{variables}}, resolved at send time.

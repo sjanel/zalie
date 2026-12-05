@@ -92,6 +92,19 @@ cmake -S . -B build -G Ninja -D CMAKE_BUILD_TYPE=Release -D CMAKE_CXX_COMPILER=g
   -D CMAKE_C_COMPILER="$(xcrun --find clang)" -D CMAKE_OBJC_COMPILER="$(xcrun --find clang)"
 ```
 
+### The smallest executable
+
+Release builds, like the packages, include the CSS selectors on HTML responses and **Run the page scripts**: about
+4.7 MB of the executable, which is 10 MB in all on Linux. For the lightest Zalie, without them (about 5.8 MB), build it
+from source with both options off:
+
+```bash
+cmake -S . -B build -G Ninja -D CMAKE_BUILD_TYPE=Release -D ZALIE_ENABLE_HTML=OFF -D ZALIE_ENABLE_JS=OFF
+```
+
+The interface then shows neither the CSS selector field nor the setting. Debug builds leave them out unless asked
+(`-D ZALIE_ENABLE_HTML=ON -D ZALIE_ENABLE_JS=ON`). See [Build options](../reference/build-options.md).
+
 ### Install
 
 ```bash

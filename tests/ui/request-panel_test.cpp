@@ -164,6 +164,51 @@ TEST_F(RequestPanelTest, ARequestInFlightIsCancelledByItsButtons) {
   EXPECT_EQ(tab.exchange->response.state, ExchangeState::cancelled);
 }
 
+#ifdef ZALIE_ENABLE_JS
+TEST_F(RequestPanelTest, APageIsLoadedWithItsScripts) {
+  aeronet::Router router;
+  router.setPath(aeronet::http::Method::GET, "/page", [](const aeronet::HttpRequestView& req) {
+    return req.makeResponse(
+        200, "<p id=price></p><script>document.getElementById('price').textContent = '42';</script>", "text/html");
+  });
+  router.setPath(aeronet::http::Method::GET, "/start", [](const aeronet::HttpRequestView& req) {
+    return req.makeResponse(200, "<script>location.href = '/page';</script>", "text/html");
+  });
+  aeronet::SingleHttpServer server(aeronet::HttpServerConfig{}.withPort(0).withPollInterval(20ms), std::move(router));
+  server.start();
+  ui::RequestTab& tab = newScratch(LocalUrl(server, "/page"));
+  ASSERT_TRUE(click("Settings"));
+  ASSERT_TRUE(click("Run the page scripts (JavaScript)"));
+  EXPECT_TRUE(tab.scratch.settings.runScripts);
+  app->sendActiveTab();
+  ASSERT_TRUE(waitResponse());
+  const Response& response = tab.exchange->response;
+  ASSERT_TRUE(response.ok()) << response.error;
+  EXPECT_TRUE(response.pageLoad());
+  EXPECT_TRUE(std::string_view(response.body.raw).contains("<p id=\"price\">42</p>"));
+  frame(2);
+  ASSERT_TRUE(click("##htmlFilter"));
+  typeText("#price::text");
+  frame(2);
+  EXPECT_EQ(View(tab.filtered), "42");
+  ASSERT_TRUE(click("Headers 0###headers"));
+  EXPECT_EQ(tab.responseSection, ui::ResponseSection::headers);
+
+  // Navigated by its script: the page tells where it ended.
+  tab.scratch.url.assign(LocalUrl(server, "/start"));
+  app->sendActiveTab();
+  ASSERT_TRUE(waitResponse());
+  EXPECT_EQ(tab.exchange->response.pageUrl, LocalUrl(server, "/page"));
+  frame(2);
+
+  // GET requests only.
+  tab.scratch.method = Method::post;
+  frame(2);
+  ASSERT_TRUE(click("Run the page scripts (JavaScript)"));
+  EXPECT_TRUE(tab.scratch.settings.runScripts);
+}
+#endif
+
 TEST_F(RequestPanelTest, ACurlCommandInTheUrlBarIsImported) {
   Request& request = openExample(0);
   request.name.assign(std::string_view{"My request"});
@@ -400,6 +445,35 @@ TEST_F(RequestPanelTest, TheSectionsAndTheToolbarOfAResponse) {
   ASSERT_TRUE(click("##copyBody"));
   EXPECT_EQ(lastToast(), "Matches copied");
   EXPECT_STREQ(ImGui::GetClipboardText(), "\"Physalie\"");
+}
+
+TEST_F(RequestPanelTest, AnHtmlBodyIsPreviewedOrShownRaw) {
+  ui::RequestTab& tab = newScratch("http://example.com/x");
+  showBody("text/html", "<title>Shop</title><h1>Pads</h1><p>A <a href=/pro>pro</a> pad.</p>");
+  frame(3);
+  // The preview by default: the text of the page.
+  EXPECT_TRUE(tab.prettyBody);
+  EXPECT_TRUE(hasItem("Preview"));
+  press(ImGuiMod_Ctrl | ImGuiKey_F);
+  Type("pro");
+  frame(2);
+  EXPECT_EQ(tab.bodyView.matches.size(), 1U);
+  // The source: the link has one more match.
+  ASSERT_TRUE(click("Raw"));
+  EXPECT_FALSE(tab.prettyBody);
+  frame(2);
+  EXPECT_EQ(tab.bodyView.matches.size(), 2U);
+  ASSERT_TRUE(click("Preview"));
+  EXPECT_TRUE(tab.prettyBody);
+#ifdef ZALIE_ENABLE_HTML
+  EXPECT_TRUE(hasTooltip("##htmlFilter"));
+#endif
+
+  // A page without text has no preview.
+  showBody("text/html", "<script>render()</script>");
+  frame(3);
+  EXPECT_FALSE(hasItem("Preview"));
+  EXPECT_FALSE(hasItem("Raw"));
 }
 
 TEST_F(RequestPanelTest, AnImageThatCannotBeDecodedIsShownInHexadecimal) {

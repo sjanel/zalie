@@ -14,10 +14,13 @@
 #include "zalie/collection.hpp"
 #include "zalie/exchange.hpp"
 #include "zalie/executor.hpp"
+#include "zalie/html-query.hpp"
 #include "zalie/load-runner.hpp"
+#include "zalie/method.hpp"
 #include "zalie/raw-chars.hpp"
 #include "zalie/request.hpp"
 #include "zalie/snippets.hpp"
+#include "zalie/syntax.hpp"
 #include "zalie/text-document.hpp"
 #include "zalie/ui/assets.hpp"
 #include "zalie/ui/perf-tab.hpp"
@@ -48,15 +51,21 @@ struct RequestTab {
   Executor::Ticket ticket;
   TextViewState bodyView;
   TextViewState sentView;
-  // JSONPath filter of a JSON response body: the query typed, the one 'filtered' was computed for, its outcome.
+  // Filter of the response body, a JSONPath for a JSON body, a CSS selector for an HTML one: the queries typed, the one
+  // 'filtered' was computed for, its outcome.
   RawChars32 jsonFilter;
+  RawChars32 htmlFilter;
   RawChars32 appliedFilter;
   RawChars32 filterMessage;
-  // The matches, compact (joined) and pretty-printed, with their line indexes.
+  // The matches, compact (joined) and pretty-printed (JSON) or previewed (HTML), with their line indexes.
   RawChars filtered;
   RawChars filteredPretty;
   LineIndex filteredLines;
   LineIndex filteredPrettyLines;
+  // Colors of the preview of HTML matches.
+  amc::vector<Token> filteredPrettySpans;
+  // The HTML body, parsed by the first CSS selector.
+  HtmlQuery htmlDocument;
   // Decoded image body (owned by the TextureStore).
   ImTextureData* pImage{nullptr};
   // Id of the request of a collection shown in this tab, 0 for a scratch request.
@@ -65,8 +74,12 @@ struct RequestTab {
   std::uint64_t uid{0};
   RequestSection requestSection{RequestSection::params};
   ResponseSection responseSection{ResponseSection::body};
+  // Languages of 'filtered' and 'filteredPretty'.
+  SyntaxLanguage filterLanguage{SyntaxLanguage::json};
+  SyntaxLanguage filteredPrettyLanguage{SyntaxLanguage::json};
   // Set to select 'requestSection' programmatically at the next frame.
   bool selectRequestSection{false};
+  // Pretty-printed JSON, preview of HTML (else the raw body).
   bool prettyBody{true};
   bool focusUrl{false};
   bool imageTried{false};
@@ -193,12 +206,12 @@ class App {
   void drawRequestEditor(RequestTab& tab, Request& request, ImVec2 size);
   bool drawBodyEditor(RequestTab& tab, Request& request);
   static bool DrawAuthEditor(Auth& auth, bool allowInherit);
-  static bool DrawSettingsEditor(RequestSettings& settings);
+  static bool DrawSettingsEditor(RequestSettings& settings, Method method);
   void drawResponse(RequestTab& tab, float height);
   void drawPending(RequestTab& tab, float height);
   void drawEmptyResponse(float height);
   void drawResponseBody(RequestTab& tab, float height);
-  static void UpdateJsonFilter(RequestTab& tab, bool submitted);
+  static void UpdateBodyFilter(RequestTab& tab, bool submitted);
   static void DrawSentRequest(RequestTab& tab);
 
   // Performance tab (perf-panel.cpp).

@@ -23,15 +23,17 @@ jobs:
   linux:
     # Only the flags that are ON are named: 'Linux (gcc-13 Debug, app, asan)'.
     name: >-
-      Linux (${{ matrix.compiler }} ${{ matrix.build }}${{ matrix.app == 'ON' && ', app' || '' }}${{ matrix.asan == 'ON' && ', asan' || '' }})
+      Linux (${{ matrix.compiler }} ${{ matrix.build }}${{ matrix.app == 'ON' && ', app' || '' }}${{ matrix.asan == 'ON' && ', asan' || '' }}${{ matrix.web == 'ON' && ', web' || '' }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { compiler: gcc-13, build: Debug, asan: ON, app: ON }
-          - { compiler: gcc-13, build: Debug, asan: OFF, app: OFF }
-          - { compiler: clang-22, build: Debug, asan: ON, app: ON }
-          - { compiler: clang-22, build: Release, asan: OFF, app: ON }
+          # web: the HTML and JavaScript support (ZALIE_ENABLE_HTML, ZALIE_ENABLE_JS), shipped in the Release builds.
+          # One job builds without it, as from source for the smallest executable.
+          - { compiler: gcc-13, build: Debug, asan: ON, app: ON, web: ON }
+          - { compiler: gcc-13, build: Debug, asan: OFF, app: OFF, web: OFF }
+          - { compiler: clang-22, build: Debug, asan: ON, app: ON, web: ON }
+          - { compiler: clang-22, build: Release, asan: OFF, app: ON, web: ON }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -71,6 +73,8 @@ jobs:
             -D ZALIE_BUILD_TESTS=ON \
             -D ZALIE_BUILD_APP=${{ matrix.app }} \
             -D ZALIE_ENABLE_ASAN=${{ matrix.asan }} \
+            -D ZALIE_ENABLE_HTML=${{ matrix.web }} \
+            -D ZALIE_ENABLE_JS=${{ matrix.web }} \
             -D ZALIE_WARNINGS_AS_ERRORS=ON
 
       - name: Build
@@ -111,7 +115,9 @@ jobs:
             -D CMAKE_C_FLAGS="${flags}" \
             -D CMAKE_CXX_FLAGS="${flags}" \
             -D CMAKE_EXE_LINKER_FLAGS=-fprofile-instr-generate \
-            -D ZALIE_BUILD_TESTS=ON
+            -D ZALIE_BUILD_TESTS=ON \
+            -D ZALIE_ENABLE_HTML=ON \
+            -D ZALIE_ENABLE_JS=ON
 
       - name: Build
         run: cmake --build build
