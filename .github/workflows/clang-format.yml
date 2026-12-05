@@ -21,12 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check the formatting of the C++ sources
-        uses: jidicula/clang-format-action@v4.18.0
+        uses: jidicula/clang-format-action@v4.19.0
         with:
-          clang-format-version: '22'
+          clang-format-version: '23'
           check-path: 'src'
       - name: Check the formatting of the tests
-        uses: jidicula/clang-format-action@v4.18.0
+        uses: jidicula/clang-format-action@v4.19.0
         with:
-          clang-format-version: '22'
+          clang-format-version: '23'
           check-path: 'tests'
