@@ -1,7 +1,7 @@
 #include "zalie/collection.hpp"
 
 #include <algorithm>
-#include <amc/flatset.hpp>
+#include <amc/hashset.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -29,7 +29,7 @@ std::uint64_t NewId() noexcept {
 
 namespace {
 
-using IdSet = amc::FlatSet<std::uint64_t>;
+using IdSet = amc::FlatHashSet<std::uint64_t>;
 
 void MakeUnique(std::uint64_t& id, IdSet& seen) {
   if (id == 0 || !seen.insert(id).second) {

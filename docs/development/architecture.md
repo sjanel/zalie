@@ -101,7 +101,7 @@ charts prepared once per snapshot, drawn at most one point per pixel
   `std::string`.
 - **`amc` containers**: the model types declare themselves trivially relocatable (`AllTriviallyRelocatable<...>`),
   so `amc::vector` grows, inserts and erases them with `memcpy` / `realloc`. `amc::SmallVector` keeps small temporary
-  lists (syntax tokens of a line, JSON nesting stack) inline, without allocation. `amc::FlatSet` for id sets.
+  lists (syntax tokens of a line, JSON nesting stack) inline, without allocation. `amc::FlatHashSet` for id sets.
 - **`ObjectArrayPool<char>` for strings sharing one lifetime** (`StringPool`): the URL, headers and unresolved
   variables of a resolved request, the reason and headers of a response, warnings... are packed in one or two blocks
   (sized from an estimate) instead of one allocation per string; the structs hold `std::string_view`s into them, which
