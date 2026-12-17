@@ -37,7 +37,9 @@ For any change ask, in order: *does this allocate? does this copy? does this gro
   terminator**: never pass `.data()` to an API expecting a C string, glaze reads use `.null_terminated = false`).
 - Many immutable strings with one lifetime: `StringPool` / `StringList` (`aeronet::ObjectArrayPool<char>`), the struct
   holds `std::string_view`s into it.
-- Containers: `amc::vector`, `amc::SmallVector`, `amc::FlatSet`. Aggregates stored in them declare
+- Containers: `amc::vector`, `amc::SmallVector`, `amc::FlatSet`; hash maps and sets: `amc::FlatHashMap` /
+  `amc::FlatHashSet` (`amc::HashMap` / `amc::HashSet` for elements that are not trivially relocatable or must not
+  move), never `std::unordered_*`. Aggregates stored in them declare
   `using trivially_relocatable = AllTriviallyRelocatable<...>` (`zalie/raw-chars.hpp`).
 - **No `std::optional<T>` member when the type has a natural "empty" / "invalid" state** (empty string or container,
   sentinel, null pointer, `empty()` / `valid()` object).

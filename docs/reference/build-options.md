@@ -36,7 +36,7 @@ All fetched with `FetchContent`, pinned to an archive and its SHA-256 (`cmake/De
 | Dependency | Version | Used for |
 | ---------- | ------- | -------- |
 | [aeronet](https://github.com/sjanel/aeronet) | `main` (pinned commit) | HTTP/1.1 + HTTP/2 client, `RawChars`, `ObjectArrayPool`; its server in the tests |
-| [amc](https://github.com/AmadeusITGroup/amc) | through aeronet | `amc::vector`, `SmallVector`, `FlatSet` for trivially relocatable types |
+| [amc](https://github.com/AmadeusITGroup/amc) | 2.9.0 (also used by aeronet) | `amc::vector`, `SmallVector`, `FlatHashSet` for trivially relocatable types |
 | [Dear ImGui](https://github.com/ocornut/imgui) | 1.93.0 | user interface |
 | [GLFW](https://github.com/glfw/glfw) | 3.5.1 | window, input, clipboard, drag and drop |
 | [lexbor](https://github.com/lexbor/lexbor) | through aeronet (`ZALIE_ENABLE_HTML`) | HTML parsing and CSS selectors |

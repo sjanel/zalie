@@ -54,6 +54,18 @@ FetchContent_Declare(
   EXCLUDE_FROM_ALL SYSTEM)
 
 # ---------------------------------------------------------------------------
+# amc - containers (vector, SmallVector, FlatSet, hash maps and sets), header-only
+# ---------------------------------------------------------------------------
+# aeronet fetches amc itself, at an older version: the first declaration of a dependency wins, so this one, before
+# aeronet is made available, gives both projects amc 2.9.0 (its hash maps and sets).
+FetchContent_Declare(
+  amadeusamc
+  URL "https://github.com/AmadeusITGroup/amc/archive/refs/tags/v2.9.0.tar.gz"
+  URL_HASH SHA256=597c7eedf60d08bd3f5be50d6748517667943f160d9d01a1ce51e63e60b8764f
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  EXCLUDE_FROM_ALL SYSTEM)
+
+# ---------------------------------------------------------------------------
 # glaze - JSON reflection used for the collection / settings files
 # ---------------------------------------------------------------------------
 set(glaze_DEVELOPER_MODE OFF)

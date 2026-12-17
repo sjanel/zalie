@@ -38,7 +38,9 @@ Zalie follows the conventions of [aeronet](https://github.com/sjanel/aeronet):
 - **Bytes and strings**: `aeronet::RawChars` / `RawChars32` instead of `std::string` (trivially relocatable, no SSO,
   no null terminator); `std::string_view` for non-owning access; `StringPool` (`ObjectArrayPool<char>`) for many
   immutable strings sharing one lifetime.
-- **Containers**: `amc::vector`, `amc::SmallVector`, `amc::FlatSet`. A new aggregate stored in them declares
+- **Containers**: `amc::vector`, `amc::SmallVector`, `amc::FlatSet`; hash maps and sets: `amc::FlatHashMap` /
+  `amc::FlatHashSet` (`amc::HashMap` / `amc::HashSet` for elements that are not trivially relocatable or must not
+  move), never `std::unordered_*`. A new aggregate stored in them declares
   `using trivially_relocatable = AllTriviallyRelocatable<...>` with the types of its members.
 - No work proportional to the size of a body or a collection in a frame: precompute when the data changes (revision
   counters), and draw through `ImGuiListClipper`.
