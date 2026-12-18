@@ -757,7 +757,7 @@ void App::DrawSentRequest(RequestTab& tab) {
     tab.sentLines.build(tab.sentText, SyntaxLanguage::http);
     tab.sentView.reset();
   }
-  TextDim("As built by Zalie (the client adds User-Agent, Accept-Encoding and the connection headers):");
+  TextDim("As built by Zalie (the client adds User-Agent and Accept-Encoding unless set, and the connection headers):");
   TextView("##sent", tab.sentText, tab.sentLines, tab.sentView,
            {.language = SyntaxLanguage::http, .size = ImVec2(0, 0), .lineNumbers = false, .border = false});
 }

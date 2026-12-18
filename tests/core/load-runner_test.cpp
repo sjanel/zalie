@@ -85,6 +85,7 @@ class LoadRunnerTest : public ::testing::Test {
         _capturedHeader = std::string(req.headerValueOrEmpty("x-custom"));
         _capturedContentType = std::string(req.headerValueOrEmpty("content-type"));
         _capturedUserAgent = std::string(req.headerValueOrEmpty("user-agent"));
+        _capturedAcceptEncoding = std::string(req.headerValueOrEmpty("accept-encoding"));
       }
       _hits.fetch_add(1, std::memory_order_relaxed);
       return req.makeResponse(200, kBody, "text/plain");
@@ -146,6 +147,7 @@ class LoadRunnerTest : public ::testing::Test {
   std::string _capturedHeader;
   std::string _capturedContentType;
   std::string _capturedUserAgent;
+  std::string _capturedAcceptEncoding;
   std::vector<std::string> _seen;
   std::uint16_t _port{0};
   bool _throttling{false};
@@ -503,6 +505,7 @@ TEST_F(LoadRunnerTest, SendsTheHeadersAndTheBody) {
   request.headers.push_back({"X-Custom", "yes"});
   request.headers.push_back({"Content-Type", "application/json"});
   request.headers.push_back({"User-Agent", "load-test"});  // replaces the default one of the client
+  request.headers.push_back({"Accept-Encoding", "br"});    // same (one line received: no "," join)
   request.body.append(std::string_view{R"({"a":1})"});
   const auto snapshot = runToEnd(std::move(request), RequestsOnly(3, 1));
   EXPECT_EQ(snapshot->counts[kClass2xx], 3U);
@@ -511,6 +514,7 @@ TEST_F(LoadRunnerTest, SendsTheHeadersAndTheBody) {
   EXPECT_EQ(_capturedHeader, "yes");
   EXPECT_EQ(_capturedContentType, "application/json");
   EXPECT_EQ(_capturedUserAgent, "load-test");
+  EXPECT_EQ(_capturedAcceptEncoding, "br");
 }
 
 TEST_F(LoadRunnerTest, ReportsTheHeadersThatAreNotSent) {

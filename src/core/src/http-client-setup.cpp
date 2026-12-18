@@ -11,6 +11,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 #include "zalie/method.hpp"
@@ -56,6 +57,21 @@ HeaderUse ClassifyHeader(std::string_view name, std::string_view value, RawChars
     return HeaderUse::managedByClient;
   }
   return HeaderUse::send;
+}
+
+bool ClientDefaultHeaders::replaces(std::string_view lowerName) noexcept {
+  // Zalie's User-Agent, and the Accept-Encoding aeronet advertises for its decoders (when decompression is enabled).
+  static constexpr std::array<std::string_view, 2> kDefaultNames{"user-agent", "accept-encoding"};
+  static_assert(kDefaultNames.size() <= 8, "one bit of _replaced per default header");
+  for (std::size_t idx = 0; idx < kDefaultNames.size(); ++idx) {
+    if (lowerName == kDefaultNames[idx]) {
+      const auto bit = static_cast<std::uint8_t>(1U << idx);
+      const bool first = (_replaced & bit) == 0;
+      _replaced |= bit;
+      return first;
+    }
+  }
+  return false;
 }
 
 aeronet::HttpClientConfig MakeConfig(const ClientKey& key, std::size_t maxBodyBytes) {

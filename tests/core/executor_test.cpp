@@ -47,6 +47,7 @@ class ExecutorTest : public ::testing::Test {
       aeronet::HttpResponse resp = req.makeResponse(200, req.body(), "text/plain");
       resp.headerAddLine("x-echo-method", aeronet::http::MethodToStr(req.method()));
       resp.headerAddLine("x-echo-user-agent", req.headerValueOrEmpty("user-agent"));
+      resp.headerAddLine("x-echo-accept-encoding", req.headerValueOrEmpty("accept-encoding"));
       resp.headerAddLine("x-echo-custom", req.headerValueOrEmpty("x-custom"));
       resp.headerAddLine("x-echo-content-type", req.headerValueOrEmpty("content-type"));
       resp.headerAddLine("x-echo-query", req.queryParamValueOrEmpty("q"));
@@ -223,6 +224,27 @@ TEST_F(ExecutorTest, MethodsAndUserAgentOverride) {
     EXPECT_EQ(exchange.response.headerValue("x-echo-method"), MethodToStr(method));
     EXPECT_EQ(exchange.response.headerValue("x-echo-user-agent"), "my-agent");
   }
+}
+
+TEST_F(ExecutorTest, AcceptEncodingReplacesTheDefaultOne) {
+  // The duplicated lines of a request header reach the handlers joined by ",": one value means one line.
+  for (const bool decompress : {true, false}) {
+    ResolvedRequest req = makeRequest("/echo");
+    req.settings.decompress = decompress;  // off, the client advertises nothing
+    req.headers.push_back({"Accept-Encoding", "br"});
+    const Exchange exchange = send(std::move(req));
+    ASSERT_TRUE(exchange.response.ok()) << exchange.response.error;
+    EXPECT_EQ(exchange.response.headerValue("x-echo-accept-encoding"), "br");
+  }
+  // Only the first header of the request replaces the default one: the next ones are added.
+  ResolvedRequest req = makeRequest("/echo");
+  req.headers.push_back({"accept-encoding", "gzip"});
+  req.headers.push_back({"User-Agent", "my-agent"});
+  req.headers.push_back({"Accept-Encoding", "br"});
+  const Exchange exchange = send(std::move(req));
+  ASSERT_TRUE(exchange.response.ok()) << exchange.response.error;
+  EXPECT_EQ(exchange.response.headerValue("x-echo-accept-encoding"), "gzip,br");
+  EXPECT_EQ(exchange.response.headerValue("x-echo-user-agent"), "my-agent");
 }
 
 TEST_F(ExecutorTest, ManagedAndInvalidHeadersAreNotSent) {

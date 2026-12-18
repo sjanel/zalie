@@ -11,6 +11,7 @@
 #include <optional>
 #include <string_view>
 
+#include "http-client-setup.hpp"
 #include "zalie/encoding.hpp"
 #include "zalie/method.hpp"
 #include "zalie/raw-chars.hpp"
@@ -418,6 +419,7 @@ void GenerateCppAeronet(const ResolvedRequest& req, RawChars32& out) {
   AppendAll(out, "  aeronet::HttpRequest request = client.makeRequest(aeronet::http::Method::", MethodToStr(req.method),
             ", ", CppQuoted(req.url), ");\n");
   RawChars32 lowerName;
+  ClientDefaultHeaders defaults;
   for (const HeaderView& header : req.headers) {
     if (aeronet::CaseInsensitiveEqual(header.name, kContentType)) {
       continue;  // given with the body
@@ -428,7 +430,10 @@ void GenerateCppAeronet(const ResolvedRequest& req, RawChars32& out) {
     }
     // aeronet header names are lower-case (checked at compile time for literals).
     AssignLower(lowerName, header.name);
-    AppendAll(out, "  request.headerAddLine(", CppQuoted(lowerName), ", ", CppQuoted(header.value), ");\n");
+    // header() replaces a default header of the client (User-Agent, Accept-Encoding), headerAddLine() adds a line.
+    const std::string_view setter =
+        defaults.replaces(std::string_view(lowerName)) ? "  request.header(" : "  request.headerAddLine(";
+    AppendAll(out, setter, CppQuoted(lowerName), ", ", CppQuoted(header.value), ");\n");
   }
   if (!req.body.empty()) {
     AppendAll(out, "  request.body(");

@@ -226,6 +226,17 @@ TEST_F(LoadPlanTest, HeadersTheClientManagesAreReportedOnce) {
   EXPECT_TRUE(plan.headers().empty());
 }
 
+TEST_F(LoadPlanTest, AHeaderTheClientSendsByDefaultReplacesIt) {
+  _request.headers.push_back(MakeKeyValue("Accept-Encoding", "br"));
+  _request.headers.push_back(MakeKeyValue("X-Other", "1"));
+  _request.headers.push_back(MakeKeyValue("User-Agent", "load-test"));
+  const LoadPlan plan = compile();
+  ASSERT_EQ(plan.headers().size(), 3U);
+  EXPECT_TRUE(plan.headers()[0].replaces);
+  EXPECT_FALSE(plan.headers()[1].replaces);
+  EXPECT_TRUE(plan.headers()[2].replaces);
+}
+
 TEST_F(LoadPlanTest, ARequestHeaderReplacesACollectionHeader) {
   _collection.headers.push_back(MakeKeyValue("X-Term", "collection"));
   _request.headers.push_back(MakeKeyValue("x-term", "{{term}}"));

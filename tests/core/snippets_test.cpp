@@ -194,6 +194,17 @@ TEST(Snippets, CppAeronet) {
   EXPECT_TRUE(custom.contains("aeronet::HttpClient client(std::move(config));"));
 }
 
+TEST(Snippets, CppAeronetReplacesTheDefaultHeadersOfTheClient) {
+  ResolvedRequest req = MakeGet();
+  req.headers.push_back({"Accept-Encoding", "br"});
+  req.headers.push_back({"User-Agent", "my-agent"});
+  req.headers.push_back({"accept-encoding", "gzip"});
+  const std::string_view snippet = Generate(SnippetLanguage::cppAeronet, req);
+  EXPECT_TRUE(snippet.contains("  request.header(\"accept-encoding\", \"br\");\n"));
+  EXPECT_TRUE(snippet.contains("  request.header(\"user-agent\", \"my-agent\");\n"));
+  EXPECT_TRUE(snippet.contains("  request.headerAddLine(\"accept-encoding\", \"gzip\");\n"));
+}
+
 TEST(Snippets, CppAeronetPageLoad) {
   ResolvedRequest req = MakeGet();
   req.settings.runScripts = true;

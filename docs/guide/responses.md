@@ -104,7 +104,8 @@ The response headers, as received (names in lower case). Click a value to copy i
 ## Sent
 
 The request exactly as Zalie built it, as raw HTTP: request line, headers (variables resolved, authentication
-applied) and body. The client adds `User-Agent` (unless set), `Accept-Encoding` and the connection management headers.
+applied) and body. The client adds `User-Agent` and `Accept-Encoding` (unless set) and the connection management
+headers.
 
 ## Timeline
 
