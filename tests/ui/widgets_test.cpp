@@ -58,6 +58,18 @@ class WidgetsTest : public test::ImGuiContextFixture {
     });
   }
 
+  // Whether a tooltip shows up once the mouse rests on 'rect', 'frame' rendering one frame.
+  template <class Frame>
+  [[nodiscard]] static bool TooltipOver(const ImRect& rect, Frame&& frame) {
+    MouseMove(rect.GetCenter());
+    for (int idx = 0; idx < 45; ++idx) {  // the delay of the tooltips (DelayNormal)
+      frame();
+    }
+    return std::ranges::any_of(ImGui::GetCurrentContext()->Windows, [](const ImGuiWindow* pWindow) {
+      return pWindow->Active && std::string_view(pWindow->Name).contains("##Tooltip");
+    });
+  }
+
   ui::TextureStore textures;
   ui::Assets assets;
 };
@@ -69,6 +81,8 @@ TEST(Formatting, BytesDurationsClock) {
   EXPECT_EQ(ui::FormatBytes(1536, buffer), "1.5 KB");
   EXPECT_EQ(ui::FormatBytes(std::uint64_t{5} * 1024 * 1024, buffer), "5.0 MB");
   EXPECT_EQ(ui::FormatBytes(3ULL << 30U, buffer), "3.00 GB");
+  EXPECT_EQ(ui::FormatDecoding("br", 16616, buffer), "br, 16.2 KB");
+  EXPECT_EQ(ui::FormatDecoding("gzip", 0, buffer), "gzip");  // size as received unknown
   EXPECT_EQ(ui::FormatDuration(850us, buffer), "850 \xC2\xB5s");
   EXPECT_EQ(ui::FormatDuration(std::chrono::microseconds{3200}, buffer), "3.2 ms");
   EXPECT_EQ(ui::FormatDuration(123ms, buffer), "123 ms");
@@ -304,15 +318,27 @@ TEST_F(WidgetsTest, AHelpMarkerExplainsOnHover) {
     });
   };
   frame();
-  MouseMove(marker.GetCenter());
-  for (int idx = 0; idx < 45; ++idx) {
-    frame();
-  }
-  bool tooltip = false;
-  for (const ImGuiWindow* pWindow : ImGui::GetCurrentContext()->Windows) {
-    tooltip |= pWindow->Active && std::string_view(pWindow->Name).contains("##Tooltip");
-  }
-  EXPECT_TRUE(tooltip);
+  EXPECT_TRUE(TooltipOver(marker, frame));
+}
+
+TEST_F(WidgetsTest, ADecodingNoteTellsTheCodingAndExplainsOnHover) {
+  ImRect note;
+  float expectedWidth = 0;
+  std::uint64_t encodedBytes = 16616;
+  const auto frame = [&] {
+    windowFrame([&] {
+      ui::DecodingNote("br", encodedBytes);
+      note = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+      expectedWidth = ImGui::CalcTextSize(encodedBytes == 0 ? "(br)" : "(br, 16.2 KB)").x;
+    });
+  };
+  frame();
+  EXPECT_FLOAT_EQ(note.GetWidth(), expectedWidth);  // the text of the note, measured
+  EXPECT_TRUE(TooltipOver(note, frame));
+  // The size as received is unknown: the coding only.
+  encodedBytes = 0;
+  frame();
+  EXPECT_FLOAT_EQ(note.GetWidth(), expectedWidth);
 }
 
 TEST(Widgets, MethodShortNames) {

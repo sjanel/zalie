@@ -2,9 +2,11 @@
 
 #include <aeronet/aeronet-client.hpp>
 #include <aeronet/http-constants.hpp>
+#include <aeronet/string-equal-ignore-case.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <concepts>
 #include <cstddef>
@@ -14,6 +16,7 @@
 #include <mutex>
 #include <stop_token>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -94,17 +97,39 @@ class ClientCache {
   std::size_t _maxBodyBytes;
 };
 
+// The size of a decoded body as received, given by the client in the header 'value': 0 when it is not a number.
+std::size_t ParseEncodedBytes(std::string_view value) noexcept {
+  std::size_t bytes = 0;
+  const char* pEnd = value.data() + value.size();
+  const auto [ptr, errc] = std::from_chars(value.data(), pEnd, bytes);
+  return errc == std::errc{} && ptr == pEnd ? bytes : 0;
+}
+
 // Copies the status line and headers of 'head' into the string pool of the response, in one allocation.
 // The client consumes Content-Type and Content-Length while parsing (they describe the body it hands over), so they are
 // given back by 'info' for a streamed body. aeronet servers send no reason phrase: the standard one is shown instead.
+// The client replaces the Content-Encoding of a body it decodes by headers of its own (the coding, the size as
+// received): the headers show the Content-Encoding sent by the server, originalEncoding and encodedBytes the decoding.
 void CopyHead(const aeronet::HttpResponse& head, const aeronet::ResponseBodyInfo* pInfo, Response& response) {
+  static constexpr std::string_view kOriginalEncoding = aeronet::http::OriginalEncodingHeaderName;
+  static constexpr std::string_view kOriginalEncodedLength = aeronet::http::OriginalEncodedLengthHeaderName;
   StringPool strings(head.headSize() + head.reason().size() + (pInfo == nullptr ? 0 : pInfo->contentType.size()) + 64);
   response.status = head.status();
   const std::string_view reason = head.reason();
   response.reason = strings.store(reason.empty() ? aeronet::http::ReasonPhraseFor(head.status()) : reason);
   response.headers.clear();
   for (const auto& [name, value] : head.headers()) {
-    response.headers.push_back({strings.store(name), strings.store(value)});
+    if (name == kOriginalEncoding) {
+      const std::string_view encoding = strings.store(value);
+      response.headers.push_back({std::string_view(aeronet::http::ContentEncoding), encoding});
+      if (!aeronet::CaseInsensitiveEqual(encoding, aeronet::http::identity)) {
+        response.originalEncoding = encoding;
+      }
+    } else if (name == kOriginalEncodedLength) {
+      response.encodedBytes = ParseEncodedBytes(value);
+    } else {
+      response.headers.push_back({strings.store(name), strings.store(value)});
+    }
   }
   if (pInfo != nullptr) {
     if (!pInfo->contentType.empty()) {
@@ -249,6 +274,10 @@ void Execute(ClientCache<aeronet::HttpClient>& clients, Exchange& exchange, Prog
     if (result) {
       if (!sink.headCopied()) {
         CopyHead(*result, nullptr, response);
+      } else if (response.encodedBytes == 0) {
+        // A body decoded as it arrived: its size as received is only known at its end, from the final head.
+        response.encodedBytes =
+            ParseEncodedBytes(result->headerValueOrEmpty(aeronet::http::OriginalEncodedLengthHeaderName));
       }
       response.state = ExchangeState::completed;
     } else if (progress.cancelRequested.load(std::memory_order_relaxed)) {

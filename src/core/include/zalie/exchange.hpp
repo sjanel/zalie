@@ -84,6 +84,9 @@ struct Response {
   // For a page load, the URL of the document after the redirects and the navigations of its scripts (empty otherwise).
   // A page load has no headers: the web client does not expose them.
   std::string_view pageUrl;
+  // The Content-Encoding of a body the client decoded (gzip, br...): 'body' holds the decoded bytes. Empty when the
+  // body is as received.
+  std::string_view originalEncoding;
   HeaderViews headers;
   // Headers of the request that were not sent (managed by the client, or invalid).
   amc::vector<std::string_view> warnings;
@@ -91,6 +94,8 @@ struct Response {
   Timings timings;
   // Size of the response head as received (status line and headers).
   std::size_t headBytes{0};
+  // Size of a decoded body as received, before its decoding (see originalEncoding): 0 when unknown.
+  std::size_t encodedBytes{0};
   std::int16_t status{0};
   ExchangeState state{ExchangeState::pending};
 };

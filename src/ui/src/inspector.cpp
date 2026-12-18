@@ -286,6 +286,9 @@ void App::DrawTimingsCard(RequestTab& tab) {
     Row("Total", FormatDuration(timings.total, valueBuffer));
     Row("Head size", FormatBytes(response.headBytes, valueBuffer));
     Row("Body size", FormatBytes(response.body.raw.size(), valueBuffer));
+    if (!response.originalEncoding.empty()) {
+      Row("Decoded from", FormatDecoding(response.originalEncoding, response.encodedBytes, valueBuffer));
+    }
     Row("Request body", FormatBytes(exchange.request.body.size(), valueBuffer));
     ImGui::EndTable();
   }

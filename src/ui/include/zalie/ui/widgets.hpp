@@ -100,6 +100,10 @@ bool Splitter(const char* strId, bool vertical, float thickness, float& size, fl
 // "1.2 KB", "3.4 MB"...
 [[nodiscard]] std::string_view FormatBytes(std::uint64_t bytes, std::span<char> buffer);
 
+// The Content-Encoding a body was decoded from, and its size as received when known (not 0): "br, 16.2 KB", "gzip".
+[[nodiscard]] std::string_view FormatDecoding(std::string_view encoding, std::uint64_t encodedBytes,
+                                              std::span<char> buffer);
+
 // "12 ms", "1.24 s", "850 µs"...
 [[nodiscard]] std::string_view FormatDuration(std::chrono::nanoseconds duration, std::span<char> buffer);
 
@@ -114,6 +118,9 @@ void CopyToClipboard(std::string_view text);
 
 // A help marker '(?)' with a tooltip.
 void HelpMarker(const char* text);
+
+// "(br, 16.2 KB)" in dim text (see FormatDecoding), with a tooltip telling that the client decompressed the body.
+void DecodingNote(std::string_view encoding, std::uint64_t encodedBytes);
 
 // A small caps section title.
 void SectionTitle(std::string_view title);

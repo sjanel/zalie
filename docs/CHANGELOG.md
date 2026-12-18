@@ -25,7 +25,8 @@ First version.
 
 ### Responses
 
-- Status, total time, size, local time; progress (bytes, and a bar when the size is announced) while in flight.
+- Status, total time, size, local time, and the coding and size as received of a decompressed body; progress (bytes,
+  and a bar when the size is announced) while in flight.
 - Pretty-printed and highlighted JSON, highlighted XML / HTML / JavaScript, image preview (PNG, JPEG, GIF, BMP), hex
   dump of other binary bodies.
 - Virtualized views: any body size scrolls smoothly. Find, line selection, copy.

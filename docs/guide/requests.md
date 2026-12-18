@@ -24,8 +24,8 @@ A few headers are managed by the HTTP client and cannot be set by hand: `Host`, 
 `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Expect` and `Connection`. If you add one, it is not sent and a
 warning is shown with the response. `User-Agent` defaults to `zalie/<version>`, and `Accept-Encoding` to the decoders
 compiled in (gzip, deflate, zstd, br) while **Decompress responses** is on ([Settings](#settings)). A request header
-of the same name replaces the default value, which is then not sent. The response is decoded all the same: turn
-**Decompress responses** off to see the coded body and its `Content-Encoding`.
+of the same name replaces the default value, which is then not sent. The response is decoded all the same (the
+[summary line](responses.md#summary-line) tells it): turn **Decompress responses** off to see the coded body.
 
 ## Body
 

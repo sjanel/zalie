@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <aeronet/http-constants.hpp>
 #include <aeronet/http-method.hpp>
 #include <aeronet/http-request-view.hpp>
 #include <aeronet/http-response-writer.hpp>
@@ -58,6 +59,14 @@ class ExecutorTest : public ::testing::Test {
           aeronet::http::Method::DELETE, aeronet::http::Method::PATCH}) {
       router.setPath(method, "/echo", echo);
     }
+    // The headers the client puts in place of the Content-Encoding of a body it decodes, sent here by the server:
+    // they reach Zalie the same way.
+    router.setPath(aeronet::http::Method::GET, "/decoded", [](const aeronet::HttpRequestView& req) {
+      aeronet::HttpResponse resp = req.makeResponse(200, "decoded", "text/plain");
+      resp.headerAddLine(aeronet::http::OriginalEncodingHeaderName, req.queryParamValueOrEmpty("coding"));
+      resp.headerAddLine(aeronet::http::OriginalEncodedLengthHeaderName, req.queryParamValueOrEmpty("length"));
+      return resp;
+    });
     router.setPath(aeronet::http::Method::GET, "/redirect", [](const aeronet::HttpRequestView& req) {
       aeronet::HttpResponse resp = req.makeResponse(302);
       resp.headerAddLine("location", "/json");
@@ -245,6 +254,33 @@ TEST_F(ExecutorTest, AcceptEncodingReplacesTheDefaultOne) {
   ASSERT_TRUE(exchange.response.ok()) << exchange.response.error;
   EXPECT_EQ(exchange.response.headerValue("x-echo-accept-encoding"), "gzip,br");
   EXPECT_EQ(exchange.response.headerValue("x-echo-user-agent"), "my-agent");
+}
+
+TEST_F(ExecutorTest, ABodyDecodedByTheClientKeepsItsContentEncoding) {
+  const Exchange decoded = send(makeRequest("/decoded?coding=br&length=3"));
+  const Response& response = decoded.response;
+  ASSERT_TRUE(response.ok()) << response.error;
+  EXPECT_EQ(View(response.body.raw), "decoded");
+  EXPECT_EQ(response.originalEncoding, "br");
+  EXPECT_EQ(response.encodedBytes, 3U);
+  // The headers as the server sent them.
+  EXPECT_EQ(response.headerValue("content-encoding"), "br");
+  EXPECT_TRUE(response.headerValue(aeronet::http::OriginalEncodingHeaderName).empty());
+  EXPECT_TRUE(response.headerValue(aeronet::http::OriginalEncodedLengthHeaderName).empty());
+
+  // The identity coding decodes nothing; a size that is not a number is unknown.
+  const Exchange identity = send(makeRequest("/decoded?coding=identity&length=3x"));
+  ASSERT_TRUE(identity.response.ok()) << identity.response.error;
+  EXPECT_TRUE(identity.response.originalEncoding.empty());
+  EXPECT_EQ(identity.response.encodedBytes, 0U);
+  EXPECT_EQ(identity.response.headerValue("content-encoding"), "identity");
+
+  // A body as received.
+  const Exchange plain = send(makeRequest("/json"));
+  ASSERT_TRUE(plain.response.ok()) << plain.response.error;
+  EXPECT_TRUE(plain.response.originalEncoding.empty());
+  EXPECT_EQ(plain.response.encodedBytes, 0U);
+  EXPECT_TRUE(plain.response.headerValue("content-encoding").empty());
 }
 
 TEST_F(ExecutorTest, ManagedAndInvalidHeadersAreNotSent) {
