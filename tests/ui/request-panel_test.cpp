@@ -476,6 +476,21 @@ TEST_F(RequestPanelTest, AnHtmlBodyIsPreviewedOrShownRaw) {
   EXPECT_FALSE(hasItem("Raw"));
 }
 
+TEST_F(RequestPanelTest, ABodyDecodedByTheClientShowsItsCodingAndItsSizeAsReceived) {
+  // The note itself is tested with the widgets: here, the summary line and the timeline draw it when it applies.
+  ui::RequestTab& tab = newScratch("http://example.com/x");
+  showBody("application/json", R"({"pets":[]})");
+  frame(3);
+  Response& response = tab.exchange->response;
+  response.originalEncoding = "br";
+  response.encodedBytes = 16616;
+  frame(2);
+  // Received as it arrived, without Content-Length: the size before decoding may be unknown.
+  response.encodedBytes = 0;
+  frame(2);
+  EXPECT_EQ(tab.responseSection, ui::ResponseSection::body);
+}
+
 TEST_F(RequestPanelTest, AnImageThatCannotBeDecodedIsShownInHexadecimal) {
   ui::RequestTab& tab = newScratch("http://example.com/x");
   showBody("image/png", std::string_view("\x89PNG\r\n\x1a\n not an image at all", 28));

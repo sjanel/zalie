@@ -654,6 +654,10 @@ void App::drawResponse(RequestTab& tab, float height) {
     TextDim("\xC2\xB7");
     ImGui::SameLine();
     Text(FormatBytes(response.body.raw.size(), buffer));
+    if (!response.originalEncoding.empty()) {
+      ImGui::SameLine();
+      DecodingNote(response.originalEncoding, response.encodedBytes);
+    }
     ImGui::SameLine();
     TextDim("\xC2\xB7");
     ImGui::SameLine();

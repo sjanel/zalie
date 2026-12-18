@@ -274,6 +274,14 @@ std::string_view FormatBytes(std::uint64_t bytes, std::span<char> buffer) {
   return FormatTo(buffer, "{:.2f} GB", value / (kUnit * kUnit * kUnit));
 }
 
+std::string_view FormatDecoding(std::string_view encoding, std::uint64_t encodedBytes, std::span<char> buffer) {
+  if (encodedBytes == 0) {
+    return FormatTo(buffer, "{}", encoding);
+  }
+  std::array<char, 16> size{};
+  return FormatTo(buffer, "{}, {}", encoding, FormatBytes(encodedBytes, size));
+}
+
 std::string_view FormatDuration(std::chrono::nanoseconds duration, std::span<char> buffer) {
   const auto ns = static_cast<double>(duration.count());
   if (ns < 1e6) {
@@ -339,6 +347,16 @@ void HelpMarker(const char* text) {
     ImGui::PopTextWrapPos();
     ImGui::EndTooltip();
   }
+}
+
+void DecodingNote(std::string_view encoding, std::uint64_t encodedBytes) {
+  std::array<char, 48> decoding{};
+  std::array<char, 64> note{};
+  TextDim(FormatTo(note, "({})", FormatDecoding(encoding, encodedBytes, decoding)));
+  ImGui::SetItemTooltip(
+      "Decompressed automatically (Content-Encoding %.*s). Turn off \"Decompress responses\" in the settings of the "
+      "request to get the body as received.",
+      static_cast<int>(encoding.size()), encoding.data());
 }
 
 void SectionTitle(std::string_view title) {

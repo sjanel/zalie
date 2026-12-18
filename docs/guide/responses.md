@@ -7,8 +7,10 @@ panel with the elapsed time and the bytes received so far (and a progress bar wh
 ## Summary line
 
 `200 OK  91 ms · 491 B · 15:22:40.302`: the status (green 2xx, blue 3xx, orange 4xx, red 5xx), the total time, the
-size of the body (decoded) and the local time it was sent. Errors (unknown host, refused connection, TLS failure,
-timeout...) are explained in plain words just below. A page loaded with its scripts tells where it ended.
+size of the body (decoded) and the local time it was sent. A body the client decompressed (**Decompress responses**
+setting) is followed by its `Content-Encoding` and its size as received, when known: `2.8 MB (br, 16.2 KB)`. Errors
+(unknown host, refused connection, TLS failure, timeout...) are explained in plain words just below. A page loaded
+with its scripts tells where it ended.
 
 Then three views: **Body**, **Headers** and **Sent**.
 
@@ -98,8 +100,9 @@ The response headers, as received (names in lower case). Click a value to copy i
 
 !!! note
     The client decodes the body (de-chunking, decompression): `Content-Length` and `Content-Type` describe what was
-    announced, and `Content-Encoding` is not shown once the body is decoded. Disable **Decompress responses** in the
-    request settings to see the bytes as received.
+    announced. `Content-Encoding` is shown as the server sent it, with a body already decoded (see the
+    [summary line](#summary-line)). Disable **Decompress responses** in the request settings to see the bytes as
+    received.
 
 ## Sent
 
@@ -110,4 +113,4 @@ headers.
 ## Timeline
 
 The **Timeline** card of the inspector details the time: waiting for the head (DNS, connection, TLS, upload, server
-processing and redirects) versus downloading the body, plus the sizes.
+processing and redirects) versus downloading the body, plus the sizes, and the coding a body was decoded from.
