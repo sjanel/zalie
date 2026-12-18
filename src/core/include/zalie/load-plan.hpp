@@ -89,7 +89,7 @@ struct LoadHeader {
   // Credentials "user:password" of a Basic authentication with generated values: 'value' is then not used.
   TextTemplate basicCredentials;
   std::string_view lowerName;
-  // Replaces the header of the same name set by default.
+  // Replaces the header of the same name the client sends by default (the first User-Agent or Accept-Encoding).
   bool replaces{false};
   // Given with the body.
   bool isContentType{false};

@@ -525,6 +525,7 @@ LoadPlan::LoadPlan(const Request& request, const Collection& collection, const V
 void LoadPlan::compileHeaders(std::string_view sentinelPrefix, std::string_view basicCredentials) {
   RawChars32 lowerName;
   RawChars32 expectedBasic;
+  ClientDefaultHeaders defaults;
   if (!basicCredentials.empty()) {
     AppendBasicValue(basicCredentials, expectedBasic);
   }
@@ -546,7 +547,7 @@ void LoadPlan::compileHeaders(std::string_view sentinelPrefix, std::string_view 
     compiled.isBasicAuth = isBasicAuth;
     if (!compiled.isContentType) {
       compiled.lowerName = _resolved.strings.store(lowerName);
-      compiled.replaces = compiled.lowerName == "user-agent";
+      compiled.replaces = defaults.replaces(compiled.lowerName);
     }
     compiled.value.addPart({.literal = header.value});
     _headerLinesBytes += header.name.size() + kHeaderLineOverhead;

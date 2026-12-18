@@ -22,8 +22,10 @@ Editable table of headers. Disabled rows are kept but not sent. The headers of t
 
 A few headers are managed by the HTTP client and cannot be set by hand: `Host`, `Content-Length`,
 `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Expect` and `Connection`. If you add one, it is not sent and a
-warning is shown with the response. `User-Agent` defaults to `zalie/<version>` and can be overridden.
-`Accept-Encoding` is advertised automatically for the decoders compiled in (gzip, deflate, zstd, br).
+warning is shown with the response. `User-Agent` defaults to `zalie/<version>`, and `Accept-Encoding` to the decoders
+compiled in (gzip, deflate, zstd, br) while **Decompress responses** is on ([Settings](#settings)). A request header
+of the same name replaces the default value, which is then not sent. The response is decoded all the same: turn
+**Decompress responses** off to see the coded body and its `Content-Encoding`.
 
 ## Body
 

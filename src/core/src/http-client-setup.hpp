@@ -46,11 +46,23 @@ enum class HeaderUse : std::uint8_t { send, contentType, invalid, managedByClien
   return use == HeaderUse::invalid ? "Invalid header not sent: " : "Header managed by the client, not sent: ";
 }
 
+// Follows the headers of one request that the client sends by default (User-Agent, Accept-Encoding): the first one of
+// each name replaces the default value, which is then not sent along, and the next ones are added after it.
+class ClientDefaultHeaders {
+ public:
+  // Whether the next header of the request, named 'lowerName' (lower case), replaces a default header of the client.
+  [[nodiscard]] bool replaces(std::string_view lowerName) noexcept;
+
+ private:
+  std::uint8_t _replaced{};  // bit i: the default header i is replaced already
+};
+
 // Adds the headers of 'request' to 'req', skipping the ones the client manages or that are invalid:
 // onSkipped(reason, name) is called for each of those.
 template <class OnSkipped>
 void AddHeaders(const ResolvedRequest& request, aeronet::HttpRequest& req, OnSkipped onSkipped) {
   RawChars32 lowerName;
+  ClientDefaultHeaders defaults;
   for (const HeaderView& header : request.headers) {
     const HeaderUse use = ClassifyHeader(header.name, header.value, lowerName);
     if (use == HeaderUse::contentType) {
@@ -61,8 +73,8 @@ void AddHeaders(const ResolvedRequest& request, aeronet::HttpRequest& req, OnSki
       continue;
     }
     const aeronet::LowerAsciiKey key{std::string_view(lowerName)};
-    if (std::string_view(lowerName) == "user-agent") {
-      req.header(key, header.value);  // replaces Zalie's default one
+    if (defaults.replaces(std::string_view(lowerName))) {
+      req.header(key, header.value);
     } else {
       req.headerAddLine(key, header.value);  // duplicates are legitimate (several Cookie or X-Forwarded-For lines)
     }
